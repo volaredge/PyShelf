@@ -18,6 +18,7 @@ import sys
 if sys.path and sys.path[0] == '':
     sys.path.pop(0)
 import os, json, platform, sysconfig, struct, site
+from functools import lru_cache
 from importlib import metadata
 v = sys.implementation.version
 impl_version = '%s.%s.%s' % (v.major, v.minor, v.micro)
@@ -32,6 +33,7 @@ env = dict(
     platform_python_implementation=platform.python_implementation(), extra=''
 )
 venv = sys.prefix != sys.base_prefix
+@lru_cache(maxsize=256)
 def norm(p):
     return os.path.normcase(os.path.realpath(p))
 def inside(p, root):
@@ -46,19 +48,24 @@ base_sites=site.getsitepackages([sys.base_prefix,sys.base_exec_prefix])
 visible={norm(x) for x in sys.path if x}
 shared=venv and any(norm(x) in visible for x in base_sites if os.path.basename(x).lower()=='site-packages')
 user_site=site.getusersitepackages()
+@lru_cache(maxsize=256)
+def location(path):
+    inherited=bool(venv and not inside(path,sys.prefix))
+    origin=('私有' if venv and not inherited else '用户' if inside(path,user_site)
+            else '公共' if inside(path,sys.base_prefix) else '外部')
+    return inherited, origin
 rows, errors = [], []
 for d in metadata.distributions():
     try:
         m = d.metadata
-        if not m['Name'] or not m['Version']:
-            errors.append(str(d.locate_file('')))
-            continue
+        name, version = m['Name'], m['Version']
         path=str(d.locate_file(''))
-        inherited=bool(venv and not inside(path,sys.prefix))
-        origin=('私有' if venv and not inherited else '用户' if inside(path,user_site)
-                else '公共' if inside(path,sys.base_prefix) else '外部')
-        rows.append(dict(name=str(m['Name']), version=str(m['Version']),origin=origin,inherited=inherited,
-            summary=str(m.get('Summary') or '')[:800], path=str(d.locate_file('')),
+        if not name or not version:
+            errors.append(path)
+            continue
+        inherited, origin = location(path)
+        rows.append(dict(name=str(name), version=str(version),origin=origin,inherited=inherited,
+            summary=str(m.get('Summary') or '')[:800], path=path,
             requires=m.get_all('Requires-Dist') or [],
             source=bool(d.read_text('direct_url.json'))))
     except Exception as exc:

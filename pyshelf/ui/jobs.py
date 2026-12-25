@@ -1,15 +1,39 @@
 """Asynchronous scan, pip updates and change verification."""
 
 from pathlib import Path
+from threading import Event
+from time import monotonic
 
-from PySide6.QtCore import QProcess, QProcessEnvironment, Qt
+from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import QMessageBox
 
-from pyshelf.services import core
+from pyshelf.services import core, updates
+
+
+class UpdateTask(QThread):
+    progress = Signal(int, int)
+
+    def __init__(self, parent, exe, packages, env):
+        super().__init__(parent)
+        self.exe = exe
+        self.packages = {k: {"version": p["version"]} for k, p in packages.items()}
+        self.env = env
+        self.stop = Event()
+        self.output = self.error = ""
+        self.code = -1
+
+    def run(self):
+        try:
+            self.output, self.error = updates.query(
+                self.exe, self.packages, self.env, self.stop, self.progress.emit
+            )
+            self.code = 0
+        except Exception as exc:
+            self.error = core.sanitize(str(exc))
 
 
 class PackageJobsMixin:
-    """QProcess lifecycle shared by main-window operations."""
+    """Manage background checks and serial environment changes from the GUI thread."""
 
     def scan(self, *args, notice=""):
         if self.job or self.background:
@@ -73,7 +97,7 @@ class PackageJobsMixin:
             self.start("upgrade", item)
 
     def start(self, kind, item=None):
-        if self.job:
+        if self.job or self.background:
             return
         path = self.env.currentData()
         if kind in ("upgrade", "uninstall"):
@@ -82,11 +106,20 @@ class PackageJobsMixin:
         self.kind = kind
         self.target = (item["key"], item["latest"]) if item else None
         self.cancelled = False
+        self.started_at = monotonic()
+        proc_env = core.clean_env(self.index if kind in ("updates", "upgrade") else "")
+        if kind == "updates":
+            task = self.job = UpdateTask(self, path, self.packages, proc_env)
+            task.progress.connect(self.update_progress, Qt.QueuedConnection)
+            task.finished.connect(self.updates_finished, Qt.QueuedConnection)
+            self.tell("正在检查可用版本  ·  " + path)
+            self.sync()
+            task.start()
+            return
         self.out = bytearray()
         self.err = bytearray()
         proc = self.job = QProcess(self)
         env = QProcessEnvironment()
-        proc_env = core.clean_env(self.index if kind in ("updates", "upgrade") else "")
         if self.data.get("venv") and kind in ("upgrade", "uninstall"):
             proc_env["PIP_USER"] = "0"
         for key, value in proc_env.items():
@@ -102,7 +135,6 @@ class PackageJobsMixin:
         self.tell(
             {
                 "scan": "正在扫描本地依赖",
-                "updates": "正在检查可用版本，耗时取决于软件源和包数量",
                 "uninstall": "正在卸载，请保持窗口打开",
                 "upgrade": "正在升级，请保持窗口打开",
             }[kind]
@@ -113,6 +145,19 @@ class PackageJobsMixin:
             self.log("python " + " ".join(args))
         self.sync()
         proc.start(path, args)
+
+    def update_progress(self, done, total):
+        if self.cancelled or self.job is not self.sender():
+            return
+        mode = f"{total} 路并行  ·  已完成 {done}/{total} 组" if total > 1 else "单组查询"
+        self.tell(f"正在检查更新  ·  {mode}  ·  {len(self.packages)} 个包")
+
+    def updates_finished(self):
+        task = self.sender()
+        if self.job is task:
+            self.finish(task, task.code)
+            if getattr(self, "close_after_check", False):
+                QTimer.singleShot(0, self.close)
 
     def failed_start(self, proc, error):
         if error == QProcess.FailedToStart:
@@ -130,17 +175,23 @@ class PackageJobsMixin:
     def cancel(self):
         if self.job and self.kind == "updates":
             self.cancelled = True
-            self.job.kill()
+            self.job.stop.set()
+            self.tell("正在停止更新检查…")
 
     def finish(self, proc, code):
         if self.job is not proc:
             return
-        self.collect(proc, True)
-        self.collect(proc, False)
+        if isinstance(proc, UpdateTask):
+            out, err = proc.output, proc.error
+            if err and not self.cancelled:
+                self.log(err)
+        else:
+            self.collect(proc, True)
+            self.collect(proc, False)
+            out = self.out.decode("utf-8", "replace")
+            err = self.err.decode("utf-8", "replace")
         self.job = None
         proc.deleteLater()
-        out = self.out.decode("utf-8", "replace")
-        err = self.err.decode("utf-8", "replace")
         kind = self.kind
         if self.cancelled:
             self.tell("检查已取消，保留上次结果")
@@ -211,7 +262,7 @@ class PackageJobsMixin:
                 self.fill(self.current)
                 count = self.stats[1].value.text()
                 self.tell(
-                    f"可升级 {count} 个包  ·  "
+                    f"可升级 {count} 个包  ·  用时 {monotonic() - self.started_at:.1f} 秒  ·  "
                     + (
                         "结果可能不完整，请查看操作记录"
                         if self.partial

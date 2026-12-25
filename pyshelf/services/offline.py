@@ -5,9 +5,11 @@ import json
 import os
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from email.parser import BytesParser
 from pathlib import Path
+from threading import Event
 from zipfile import ZipFile
 
 from packaging.requirements import Requirement
@@ -68,43 +70,75 @@ def describe(t):
     return f"{impl} {t['python_version']} · {system} · {t['platform_machine']} · {t['bits']} 位"
 
 
+def _wheel(path, name, version, stop):
+    if stop():
+        raise InterruptedError
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            if stop():
+                raise InterruptedError
+            digest.update(block)
+    with ZipFile(path) as z:
+        metas = [x for x in z.infolist() if x.filename.endswith(".dist-info/METADATA")]
+        if len(metas) != 1 or metas[0].file_size > 16 * 1024 * 1024:
+            raise ValueError("wheel 元数据无效：" + path.name)
+        meta = BytesParser().parsebytes(z.read(metas[0]), headersonly=True)
+        if canonicalize_name(meta["Name"]) != name or Version(meta["Version"]) != version:
+            raise ValueError("文件名与版本信息不一致：" + path.name)
+        for spec in meta.get_all("Requires-Dist", []):
+            if Requirement(str(spec)).url:
+                raise ValueError(f"{name} 声明了 URL 依赖，无法保证完全离线安装。")
+    return dict(
+        file=path.name,
+        name=name,
+        version=str(version),
+        size=path.stat().st_size,
+        sha256=digest.hexdigest(),
+    )
+
+
 def wheels(folder, stop):
-    rows = []
+    jobs = []
     seen = set()
+    total = 0
     for path in sorted(folder.glob("*.whl")):
+        if stop():
+            raise InterruptedError
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"请使用本地常规文件：{path.name}")
         name, version, _, _ = parse_wheel_filename(path.name)
         if name in seen:
             raise ValueError(f"{name} 存在多个版本，请选择未经混合的原始下载目录。")
         seen.add(name)
-        digest = hashlib.sha256()
-        with path.open("rb") as f:
-            for block in iter(lambda: f.read(1024 * 1024), b""):
-                if stop():
-                    raise InterruptedError
-                digest.update(block)
-        with ZipFile(path) as z:
-            metas = [x for x in z.infolist() if x.filename.endswith(".dist-info/METADATA")]
-            if len(metas) != 1 or metas[0].file_size > 16 * 1024 * 1024:
-                raise ValueError("wheel 元数据无效：" + path.name)
-            meta = BytesParser().parsebytes(z.read(metas[0]), headersonly=True)
-            if canonicalize_name(meta["Name"]) != name or Version(meta["Version"]) != version:
-                raise ValueError("文件名与版本信息不一致：" + path.name)
-            for spec in meta.get_all("Requires-Dist", []):
-                if Requirement(str(spec)).url:
-                    raise ValueError(f"{name} 声明了 URL 依赖，无法保证完全离线安装。")
-        rows.append(
-            dict(
-                file=path.name,
-                name=name,
-                version=str(version),
-                size=path.stat().st_size,
-                sha256=digest.hexdigest(),
-            )
-        )
-    if not rows:
+        jobs.append((path, name, version))
+        total += path.stat().st_size
+    if not jobs:
         raise ValueError("未找到 .whl 文件。请选择包含 PyShelf.json 和安装包的完整目录。")
+    if len(jobs) == 1 or total < 4 * 1024 * 1024:
+        return [_wheel(*job, stop) for job in jobs]
+
+    # Keep manifest order independent of completion order, even on a slow transfer disk.
+    aborted = Event()
+
+    def cancelled():
+        return aborted.is_set() or stop()
+
+    rows = [None] * len(jobs)
+    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="wheel-check") as pool:
+        try:
+            for start in range(0, len(jobs), 16):
+                pending = {
+                    pool.submit(_wheel, *job, cancelled): i
+                    for i, job in enumerate(jobs[start : start + 16], start)
+                }
+                for task in as_completed(pending):
+                    rows[pending[task]] = task.result()
+                    if stop():
+                        raise InterruptedError
+        except Exception:
+            aborted.set()
+            raise
     return rows
 
 

@@ -124,8 +124,12 @@ class TestShelf(unittest.TestCase):
                     "2.0" if role == QMessageBox.AcceptRole else "1.0",
                     w.log_box.toPlainText(),
                 )
-            print(w.log_box.toPlainText())
+            w.check.click()
             w.close()
+            wait()
+            app.processEvents()
+            self.assertFalse(w.isVisible())
+            print(w.log_box.toPlainText())
             settings.sync()
 
 

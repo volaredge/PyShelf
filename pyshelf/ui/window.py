@@ -424,6 +424,11 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin):
         if getattr(self, "transfer_dialog", None):
             event.ignore()
             return
+        if self.job and self.kind == "updates":
+            self.close_after_check = True
+            self.cancel()
+            event.ignore()
+            return
         if self.job and self.kind in ("upgrade", "uninstall"):
             self.tell("变更尚未结束，请等待 pip 完成后关闭")
             event.ignore()

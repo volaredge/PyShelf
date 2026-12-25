@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = [
-    ["-m", "unittest", "-v", "tests.test_pyshelf", "tests.test_offline"],
+    ["-m", "unittest", "-v", "tests.test_parallel", "tests.test_pyshelf", "tests.test_offline"],
     ["-m", "tests.test_manage"],
     ["-m", "tests.test_transfer_ui"],
     ["-m", "tests.test_pages"],
