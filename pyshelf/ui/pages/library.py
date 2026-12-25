@@ -71,6 +71,7 @@ class PackageViewMixin:
                 ("已安装", "package-variant-closed"),
                 ("可升级", "arrow-up-circle-outline"),
                 ("依赖异常", "alert-circle-outline"),
+                ("已锁定", "lock-outline"),
             ]
         ):
             card = Stat(title, glyph, i)
@@ -207,6 +208,8 @@ class PackageViewMixin:
         for i, p in enumerate(self.packages.values()):
             if p["issues"]:
                 status, color = "依赖异常", ORANGE
+            elif p["key"] in self.locks:
+                status, color = "已锁定", BLUE
             elif p["source"]:
                 status, color = "自定义源", MUTED
             elif p["latest"]:
@@ -245,8 +248,9 @@ class PackageViewMixin:
         t.blockSignals(False)
         nums = [
             len(self.packages),
-            sum(bool(p["latest"]) and not p["source"] for p in self.packages.values()),
+            sum(self.allowed(p) for p in self.packages.values()),
             sum(bool(p["issues"]) for p in self.packages.values()),
+            sum(k in self.locks for k in self.packages),
         ]
         for i, card in enumerate(self.stats):
             card.value.setText(
@@ -260,7 +264,7 @@ class PackageViewMixin:
 
     def filter_rows(self, *args):
         term = self.search.text().casefold().strip()
-        self.heading.setText(["全部依赖", "可升级", "依赖异常"][self.mode])
+        self.heading.setText(["全部依赖", "可升级", "依赖异常", "已锁定"][self.mode])
         t = self.table
         t.blockSignals(True)
         visible = []
@@ -268,7 +272,7 @@ class PackageViewMixin:
         for i in range(t.rowCount()):
             key = t.item(i, 0).data(Qt.UserRole)
             p = self.packages[key]
-            show = bool([True, p["latest"] and not p["source"], p["issues"]][self.mode]) and (
+            show = bool([True, self.allowed(p), p["issues"], key in self.locks][self.mode]) and (
                 term in (p["name"] + " " + p["summary"]).casefold()
                 or core.canonicalize_name(term) in key
             )
@@ -290,7 +294,12 @@ class PackageViewMixin:
             text = (
                 "没有匹配的包"
                 if term
-                else ["此环境没有可显示的包", "未发现可升级的包", "未发现依赖异常"][self.mode]
+                else [
+                    "此环境没有可显示的包",
+                    "未发现可升级的包",
+                    "未发现依赖异常",
+                    "暂无锁定的依赖，可在右侧详情中设置",
+                ][self.mode]
             )
             if self.mode == 1 and not self.checked:
                 text = "点击「检查更新」获取可用版本"
@@ -374,13 +383,33 @@ class PackageViewMixin:
             paragraph("私有安装  ·  仅当前环境使用", BLUE)
         paragraph(p["summary"] or "此包未提供简介。")
         actions = box(gap=7)
-        can = bool(p["latest"] and not p["source"])
+        rule_text = self.locks.get(p["key"])
+        lock = button(
+            "锁定规则  " + rule_text if rule_text else "锁定版本",
+            "lock-outline",
+            "soft" if rule_text else "flat",
+        )
+        lock.setEnabled(not self.job and not self.background)
+        lock.clicked.connect(self.edit_rule)
+        lock.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        lock.setToolTip(rule_text or "固定版本、限制大版本或忽略更新")
+        protection = box(gap=5)
+        protection.addWidget(lock, 1)
+        if not self.data.get("venv"):
+            impact = button(
+                "影响分析", "source-branch", "flat", "模拟升级或卸载，检查已知的共享环境"
+            )
+            impact.clicked.connect(self.review_impact)
+            impact.setEnabled(not self.job and not self.background)
+            protection.addWidget(impact)
+        v.addLayout(protection)
+        can = self.allowed(p)
         upgrade = button(
             "升级此包" if can else "暂无升级" if self.checked else "升级此包",
             "arrow-up-bold-circle-outline",
             "primary" if can else "soft",
         )
-        upgrade.setEnabled(can and not self.job)
+        upgrade.setEnabled(can and not self.job and not self.background)
         upgrade.setToolTip(
             "升级到检查时发现的版本" if can else "检查更新后，可升级的包会启用此按钮"
         )
@@ -403,7 +432,12 @@ class PackageViewMixin:
             "查看影响后卸载此包" if p["key"] != "pip" else "保留 pip 以管理当前环境",
         )
         remove.setEnabled(
-            not self.job and "pip" in self.packages and p["key"] != "pip" and not p.get("inherited")
+            not self.job
+            and not self.background
+            and not rule_text
+            and "pip" in self.packages
+            and p["key"] != "pip"
+            and not p.get("inherited")
         )
         if p.get("inherited"):
             remove.setText("公共包只读")

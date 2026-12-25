@@ -18,6 +18,7 @@ class UpdateTask(QThread):
         self.exe = exe
         self.packages = {k: {"version": p["version"]} for k, p in packages.items()}
         self.env = env
+        self.options = parent.prefs.options()
         self.stop = Event()
         self.output = self.error = ""
         self.code = -1
@@ -25,7 +26,7 @@ class UpdateTask(QThread):
     def run(self):
         try:
             self.output, self.error = updates.query(
-                self.exe, self.packages, self.env, self.stop, self.progress.emit
+                self.exe, self.packages, self.env, self.stop, self.progress.emit, self.options
             )
             self.code = 0
         except Exception as exc:
@@ -45,6 +46,7 @@ class PackageJobsMixin:
             self.search.clear()
             self.search.blockSignals(False)
         self.focus = self.current if path == self.data.get("exe") else ""
+        self.locks = self.prefs.locks(path)
         self.data = {}
         self.packages = {}
         self.checked = self.partial = False
@@ -65,7 +67,12 @@ class PackageJobsMixin:
 
     def confirm_upgrade(self):
         item = self.packages.get(self.current)
-        if not item or self.job:
+        if not item or self.job or self.background or not self.allowed(item):
+            return
+        from pyshelf.services.environments import mode
+
+        if self.locks or any(mode(exe) for exe in self.paths_for_impact()):
+            self.manage(initial=core.upgrade_spec(item))
             return
         try:
             spec = core.upgrade_spec(item)
@@ -101,8 +108,25 @@ class PackageJobsMixin:
             return
         path = self.env.currentData()
         if kind in ("upgrade", "uninstall"):
+            if not self.guard(
+                self,
+                [dict(name=item["name"], version=item["latest"] if kind == "upgrade" else None)],
+            ):
+                return
             self.capture(("升级前 · " if kind == "upgrade" else "卸载前 · ") + item["name"])
         args = core.arguments(kind, item)
+        self.job_entry = self.tasks.begin(
+            {
+                "scan": "扫描环境",
+                "updates": "检查更新",
+                "upgrade": "升级依赖",
+                "uninstall": "卸载依赖",
+            }[kind],
+            self.cancel if kind == "updates" else None,
+        )
+        if kind == "upgrade":
+            args[args.index("--timeout") + 1] = str(self.prefs.values["timeout"])
+            args[args.index("--retries") + 1] = str(self.prefs.values["retries"])
         self.kind = kind
         self.target = (item["key"], item["latest"]) if item else None
         self.cancelled = False
@@ -150,6 +174,7 @@ class PackageJobsMixin:
         if self.cancelled or self.job is not self.sender():
             return
         mode = f"{total} 路并行  ·  已完成 {done}/{total} 组" if total > 1 else "单组查询"
+        self.job_entry.log(mode)
         self.tell(f"正在检查更新  ·  {mode}  ·  {len(self.packages)} 个包")
 
     def updates_finished(self):
@@ -194,6 +219,7 @@ class PackageJobsMixin:
         proc.deleteLater()
         kind = self.kind
         if self.cancelled:
+            self.tasks.finish(self.job_entry, "已取消")
             self.tell("检查已取消，保留上次结果")
             self.record("检查更新", "取消", "保留上次结果")
             self.sync()
@@ -206,6 +232,7 @@ class PackageJobsMixin:
             if kind == "scan":
                 self.data = core.parse_scan(out)
                 self.data["index"] = self.index
+                self.data["options"] = self.prefs.options()
                 self.packages = self.data["packages"]
                 path = self.env.currentData()
                 self.settings.setValue("python", path)
@@ -250,6 +277,7 @@ class PackageJobsMixin:
                     note += "  未安装 pip，仅支持本地查看"
                 self.tell((note.strip() or f"已扫描 {len(self.packages)} 个包") + "  ·  " + path)
                 self.fill(self.focus)
+                self.tasks.finish(self.job_entry, "完成", f"已扫描 {len(self.packages)} 个包")
                 self.record("扫描环境", "成功", f"{len(self.packages)} 个包   " + note)
             elif kind == "updates":
                 results = core.update_map(out, self.packages)
@@ -269,20 +297,24 @@ class PackageJobsMixin:
                         else "点击「可升级」查看列表"
                     )
                 )
+                self.tasks.finish(self.job_entry, "完成", self.status.text())
                 self.record(
                     "检查更新", "部分结果" if self.partial else "成功", f"可升级 {count} 个包"
                 )
             elif kind == "uninstall":
+                self.tasks.finish(self.job_entry, "完成", self.target[0])
                 self.record("卸载", "成功", self.target[0])
                 self.removed = self.target[0]
                 self.scan()
                 return
             else:
+                self.tasks.finish(self.job_entry, "完成", self.target[0])
                 self.record("升级", "成功", self.target[0] + " → " + self.target[1])
                 self.verify = self.target
                 self.scan()
                 return
         except Exception as exc:
+            self.tasks.finish(self.job_entry, "失败", str(exc))
             title = {
                 "scan": "扫描失败，请重新选择解释器",
                 "updates": "检查失败，请检查网络和 pip 源",

@@ -24,19 +24,25 @@ from PySide6.QtWidgets import (
 
 from pyshelf import __version__
 from pyshelf.data import workspace
+from pyshelf.data.preferences import Preferences
 from pyshelf.services import core
 from pyshelf.ui.dialogs.packages import Manager, SourceDialog
 from pyshelf.ui.jobs import PackageJobsMixin
 from pyshelf.ui.pages.environments import Environments
 from pyshelf.ui.pages.graph import Graph
 from pyshelf.ui.pages.history import History
-from pyshelf.ui.pages.library import PackageViewMixin, rule
+from pyshelf.ui.pages.library import PackageViewMixin
+from pyshelf.ui.pages.projects import Projects, Templates
+from pyshelf.ui.pages.repository import Repository
+from pyshelf.ui.pages.settings import Settings
 from pyshelf.ui.pages.snapshots import Snapshots
 from pyshelf.ui.pages.storage import Storage
+from pyshelf.ui.pages.tasks import Tasks
+from pyshelf.ui.protection import Protection
 from pyshelf.ui.style import BLUE, INK, MUTED, box, button, icon, label, logo
 
 
-class Window(QMainWindow, PackageViewMixin, PackageJobsMixin):
+class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection):
     def __init__(self, settings=None, paths=None):
         super().__init__()
         self.setWindowTitle(f"PyShelf {__version__}  ·  Python 依赖管理")
@@ -48,6 +54,8 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin):
             if self.settings.format() == QSettings.IniFormat
             else None
         )
+        self.prefs = Preferences(self.settings, self.store)
+        self.locks = {}
         self.background = None
         try:
             self.index = core.validate_index(self.settings.value("index", ""))
@@ -85,7 +93,7 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin):
         divider.setFixedSize(1, 24)
         row.addWidget(divider)
         row.addSpacing(6)
-        row.addWidget(label("离线传输", 13, MUTED, True))
+
         self.download = button(
             "离线下载", "download-outline", "soft", "下载指定的包及其依赖，供内网安装"
         )
@@ -97,9 +105,9 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin):
         row.addWidget(self.download)
         row.addWidget(self.local)
         row.addStretch()
-        row.addWidget(label("当前环境", 13, MUTED))
+
         self.env = QComboBox()
-        self.env.setMinimumWidth(218)
+        self.env.setMinimumWidth(204)
         self.env.setMaximumWidth(295)
         self.env.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.env.setMinimumHeight(36)
@@ -109,9 +117,15 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin):
         arrow.setFixedSize(19, 19)
         box(self.env, pad=(0, 0, 7, 0)).addWidget(arrow, 0, Qt.AlignRight | Qt.AlignVCenter)
         row.addWidget(self.env, 1)
-        self.choose = button("选择解释器", "folder-open-outline", tip="选择其他环境的 python.exe")
+        self.choose = button("", "folder-open-outline", tip="选择其他环境的 python.exe")
         self.choose.clicked.connect(self.pick)
         row.addWidget(self.choose)
+        self.task_button = button("任务中心", "playlist-check", "soft")
+        self.task_button.clicked.connect(lambda: self.navigate(9))
+        row.addWidget(self.task_button)
+        settings_btn = button("", "cog-outline", "flat", "设置中心")
+        settings_btn.clicked.connect(lambda: self.navigate(10))
+        row.addWidget(settings_btn)
         root.addWidget(top)
         center = box()
         root.addLayout(center, 1)
@@ -120,30 +134,31 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin):
         rail.setFixedWidth(156)
         self.rail = rail
         center.addWidget(rail)
-        nav = box(rail, True, (10, 19, 10, 14), 6)
+        nav = box(rail, True, (10, 11, 10, 10), 3)
         self.nav = QButtonGroup(self)
         self.nav_buttons = []
-        for i, (title, glyph) in enumerate(
-            [
-                ("依赖管理", "package-variant-closed"),
-                ("依赖图谱", "graph-outline"),
-                ("环境快照", "camera-outline"),
-                ("虚拟环境", "layers-outline"),
-                ("磁盘与缓存", "harddisk"),
-                ("操作历史", "history"),
-            ]
-        ):
-            if i in (0, 2, 4):
+        for i, title, glyph, section in [
+            (0, "依赖管理", "package-variant-closed", "工作区"),
+            (6, "项目分析", "folder-search-outline", ""),
+            (1, "依赖图谱", "graph-outline", ""),
+            (8, "依赖模板", "bookmark-outline", ""),
+            (3, "虚拟环境", "layers-outline", "环境与部署"),
+            (2, "环境快照", "camera-outline", ""),
+            (7, "离线仓库", "archive-outline", ""),
+            (9, "任务中心", "playlist-check", "工具"),
+            (4, "磁盘与缓存", "harddisk", ""),
+            (5, "操作历史", "history", ""),
+            (10, "设置中心", "cog-outline", ""),
+        ]:
+            if section:
                 if i:
-                    nav.addSpacing(12)
-                    nav.addWidget(rule())
-                    nav.addSpacing(9)
-                group = label("  " + {0: "依赖", 2: "环境", 4: "维护"}[i], 12, MUTED, True)
+                    nav.addSpacing(7)
+                group = label("   " + section, 12, MUTED, True)
                 nav.addWidget(group)
             item = button("  " + title, glyph, "nav")
             item.setToolTip(title)
             item.setCheckable(True)
-            item.setFixedHeight(42)
+            item.setFixedHeight(36)
             self.nav.addButton(item, i)
             self.nav_buttons.append((item, title, glyph))
             nav.addWidget(item)
@@ -196,6 +211,13 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin):
         shell.addLayout(bottom)
         for cls in (Graph, Snapshots, Environments, Storage, History):
             self.stack.addWidget(cls(self))
+        self.projects = Projects(self)
+        self.repository = Repository(self)
+        self.templates = Templates(self)
+        self.tasks = Tasks(self)
+        self.preferences = Settings(self)
+        for page in (self.projects, self.repository, self.templates, self.tasks, self.preferences):
+            self.stack.addWidget(page)
         for key, func in [("Ctrl+F", self.search.setFocus), ("F5", self.scan)]:
             from PySide6.QtGui import QShortcut
 
@@ -209,18 +231,28 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin):
         super().resizeEvent(event)
         if not hasattr(self, "nav_buttons"):
             return
-        small = self.width() < 1160
+        self.layout_rail()
+
+    def layout_rail(self):
+        small = self.width() < 1160 or self.prefs.values["compact"]
         self.rail.setFixedWidth(62 if small else 156)
         self.version.setVisible(not small)
         for w, title, glyph in self.nav_buttons:
             w.setText("" if small else "  " + title)
+            w.setFixedHeight(34 if self.height() < 720 else 39)
         for w in self.rail.findChildren(QLabel):
             w.setVisible(not small)
         for i, width in enumerate([88, 88, 80] if self.width() < 1160 else [106, 106, 92], 1):
             self.table.setColumnWidth(i, width)
 
     def navigate(self, index):
-        if self.job or self.background:
+        if (
+            (self.job or self.background)
+            and index not in (9, 0, 1, 5)
+            and not (self.job and self.kind == "updates" and index in (6, 7, 8))
+        ):
+            self.nav.button(self.stack.currentIndex()).setChecked(True)
+            self.tell("当前任务结束后可进入此页")
             return
         self.nav.button(index).setChecked(True)
         self.stack.setCurrentIndex(index)
@@ -264,7 +296,7 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin):
         for path in self.store.registered():
             if Path(path).is_file():
                 self.add_path(path)
-        if prev and Path(prev).is_file():
+        if self.prefs.values["restore"] and prev and Path(prev).is_file():
             self.env.setCurrentIndex(self.add_path(prev))
         self.env.currentIndexChanged.connect(self.scan)
         self.scan()
@@ -284,6 +316,8 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin):
         return idx
 
     def pick(self):
+        if self.job or self.background:
+            return
         path, _ = QFileDialog.getOpenFileName(
             self, "选择可信环境中的 python.exe", "", "Python (python.exe python3.exe)"
         )
@@ -296,12 +330,22 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin):
                 self.env.setCurrentIndex(self.add_path(path))
 
     def source_name(self):
-        return next((k for k, v in core.INDEXES.items() if self.index == v), "自定义 HTTPS 源")
+        return next(
+            (k for k, v in (core.INDEXES | self.prefs.sources).items() if self.index == v),
+            "自定义 HTTPS 源",
+        )
 
     def pick_source(self):
         dialog = SourceDialog(self)
-        if dialog.exec() and self.index != dialog.index:
-            self.index = dialog.index
+        if dialog.exec():
+            self.apply_source(dialog.index)
+        dialog.deleteLater()
+
+    def apply_source(self, url):
+        if self.job or self.background:
+            return
+        if self.index != url:
+            self.index = core.validate_index(url)
             self.settings.setValue("index", self.index)
             self.source.setText("软件源  ·  " + self.source_name())
             if self.data:
@@ -312,17 +356,18 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin):
             self.fill(self.current)
             self.sync()
             self.tell("已切换至 " + self.source_name() + "，请重新检查更新")
-        dialog.deleteLater()
+        if hasattr(self, "preferences"):
+            self.preferences.network.render()
 
     def manage(self, batch=False, initial=""):
-        if self.job or "pip" not in self.packages:
+        if self.job or self.background or "pip" not in self.packages:
             return
         if core.Version(self.packages["pip"]["version"]) < core.Version("22.2"):
             QMessageBox.warning(self, "pip 版本过低", "安装预览需要 pip 22.2 或更高版本。")
             return
         self.run_dialog(Manager(self, batch, initial))
 
-    def transfer(self, importing, target_doc=None, specs=""):
+    def transfer(self, importing, target_doc=None, specs="", folder=""):
         if self.job or self.background or not self.data or "pip" not in self.packages:
             return
         from pyshelf.ui.dialogs.transfer import Transfer
@@ -337,7 +382,12 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin):
                 return
         except core.InvalidVersion:
             pass
-        self.run_dialog(Transfer(self, importing, target_doc, specs))
+        dlg = Transfer(self, importing, target_doc, specs)
+        if folder:
+            dlg.temporary = True
+            dlg.path.setText(folder)
+            QTimer.singleShot(0, dlg.begin)
+        self.run_dialog(dlg)
 
     def run_dialog(self, dlg):
         self.transfer_dialog = dlg
@@ -395,7 +445,12 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin):
 
     def sync(self):
         busy = self.job is not None or self.background is not None
-        self.rail.setEnabled(not busy)
+        for i in range(self.stack.count()):
+            self.nav.button(i).setEnabled(
+                not busy
+                or i in (9, 0, 1, 5)
+                or bool(self.job and self.kind == "updates" and i in (6, 7, 8))
+            )
         self.env.setEnabled(not busy)
         self.choose.setEnabled(not busy)
         self.source.setEnabled(not busy)
@@ -404,7 +459,7 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin):
         self.check.setEnabled(not busy and "pip" in self.packages)
         for w in (self.download, self.local, self.install):
             w.setEnabled(not busy and "pip" in self.packages)
-        available = sum(1 for p in self.packages.values() if p["latest"] and not p["source"])
+        available = sum(1 for p in self.packages.values() if self.allowed(p))
         self.batch.setEnabled(not busy and bool(available) and "pip" in self.packages)
         self.batch.setToolTip(
             f"从 {available} 个可升级包中勾选" if available else "检查更新并发现可升级的包后启用"
@@ -417,6 +472,11 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin):
         self.draw_details()
 
     def closeEvent(self, event):
+        if any(e.work for e in self.tasks.active()):
+            self.navigate(9)
+            self.tell("请等待后台任务完成或在任务中心取消后关闭。")
+            event.ignore()
+            return
         if self.background:
             self.tell("请等待后台任务完成后再关闭。")
             event.ignore()

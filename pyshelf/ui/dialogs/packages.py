@@ -68,7 +68,8 @@ class SourceDialog(QDialog):
         v = box(self, True, 22, 12)
         v.addWidget(label("软件源", 17, INK, True))
         self.sources = QComboBox()
-        self.sources.addItems([*core.INDEXES, "自定义 HTTPS 源"])
+        self.indexes = core.INDEXES | host.prefs.sources
+        self.sources.addItems([*self.indexes, "自定义 HTTPS 源"])
         self.address = QLineEdit()
         self.address.setPlaceholderText("https://packages.example.com/simple")
         self.note = label("", 12, MUTED)
@@ -91,12 +92,12 @@ class SourceDialog(QDialog):
         v.addLayout(row)
 
     def change(self, text):
-        fixed = text in core.INDEXES
+        fixed = text in self.indexes
         if self.address.isEnabled() and self.address.text():
             self.custom = self.address.text()
         self.address.setEnabled(not fixed)
         self.address.setText(
-            core.INDEXES.get(text, self.custom) or "沿用当前解释器的 pip 配置"
+            self.indexes.get(text, self.custom) or "沿用当前解释器的 pip 配置"
             if fixed
             else self.custom
         )
@@ -107,9 +108,9 @@ class SourceDialog(QDialog):
     def save(self):
         name = self.sources.currentText()
         try:
-            if name not in core.INDEXES and not self.address.text().strip():
+            if name not in self.indexes and not self.address.text().strip():
                 raise ValueError("请输入软件源地址。")
-            self.index = core.validate_index(core.INDEXES.get(name, self.address.text().strip()))
+            self.index = core.validate_index(self.indexes.get(name, self.address.text().strip()))
         except ValueError as exc:
             QMessageBox.warning(self, "无效地址", str(exc))
             return
@@ -167,7 +168,7 @@ class Manager(QDialog):
             self.list.setSelectionMode(QAbstractItemView.NoSelection)
             self.list.setMinimumHeight(140)
             for p in host.packages.values():
-                if not p["latest"] or p["source"]:
+                if not host.allowed(p):
                     continue
                 w = QListWidgetItem(f"  {p['name']}      {p['version']}   →   {p['latest']}")
                 w.setData(Qt.UserRole, p["key"])
@@ -292,6 +293,8 @@ class Manager(QDialog):
                 self.state.setText(str(exc))
                 return
         else:
+            if not self.host.guard(self, self.plan):
+                return
             risks = ("\n\n存在以下冲突风险：\n" + "\n".join(self.risks[:3])) if self.risks else ""
             if not confirmation(
                 self,
@@ -321,14 +324,20 @@ class Manager(QDialog):
             "--no-input",
             "--no-color",
             "--timeout",
-            "20",
+            str(self.host.prefs.values["timeout"]),
             "--retries",
-            "1",
+            str(self.host.prefs.values["retries"]),
             "install",
             "--only-binary=:all:",
             "-r",
             str(self.root / "requests.txt"),
         ]
+        if self.host.locks:
+            from pyshelf.services.policy import constraints
+
+            lock_file = self.root / "locks.txt"
+            lock_file.write_text(constraints(self.host.locks), encoding="utf-8")
+            args += ["-c", str(lock_file)]
         if self.batch:
             args += ["--upgrade"]
         if self.modified:
@@ -339,6 +348,7 @@ class Manager(QDialog):
             "正在安装，请勿关闭…" if self.modified else "正在解析依赖，尚未更改环境…"
         )
         self.host.log(self.state.text() + "  " + self.exe)
+        self.entry = self.host.tasks.begin("安装依赖" if self.modified else "预览变更")
         proc = self.proc = QProcess(self)
         env = QProcessEnvironment()
         proc_env = core.clean_env(self.host.index)
@@ -370,11 +380,15 @@ class Manager(QDialog):
         if data:
             self.output.appendPlainText(core.sanitize(data))
             self.host.log(data)
+            self.entry.log(data)
 
     def finish(self, code):
         if not self.proc:
             return
         self.read_output()
+        self.host.tasks.finish(
+            self.entry, "已取消" if self.cancelled else "失败" if code else "完成"
+        )
         self.proc.deleteLater()
         self.proc = None
         self.bar.hide()

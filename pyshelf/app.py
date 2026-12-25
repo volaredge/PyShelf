@@ -70,7 +70,7 @@ def run():
             expected = len(window.packages)
             if expected and "pip" in window.packages:
                 window.capture("自检")
-                for idx in (1, 2, 3, 5, 0):
+                for idx in (1, 2, 3, 5, 6, 7, 8, 9, 10, 0):
                     window.navigate(idx)
                     if window.stack.currentWidget().grab().isNull():
                         app.exit(5)

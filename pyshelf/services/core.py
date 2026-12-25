@@ -67,10 +67,11 @@ for d in metadata.distributions():
         rows.append(dict(name=str(name), version=str(version),origin=origin,inherited=inherited,
             summary=str(m.get('Summary') or '')[:800], path=path,
             requires=m.get_all('Requires-Dist') or [],
+            modules=(d.read_text('top_level.txt') or '').splitlines(),
             source=bool(d.read_text('direct_url.json'))))
     except Exception as exc:
         errors.append(str(exc))
-print('PYSHELF:' + json.dumps(dict(env=env, rows=rows, errors=errors,
+print('PYSHELF:' + json.dumps(dict(stdlib=sorted(getattr(sys,'stdlib_module_names',())),env=env, rows=rows, errors=errors,
     exe=sys.executable, root=sysconfig.get_path('purelib'), bits=struct.calcsize('P')*8,
     venv=venv,shared=shared,prefix=sys.prefix,base_prefix=sys.base_prefix,base_exe=base_exe), ensure_ascii=True))
 """

@@ -110,7 +110,7 @@ QMainWindow, #canvas { background:#f4f7fc; }
 QLabel { background:transparent; border:none; }
 #top { background:white; border-bottom:1px solid #dee5f0; }
 #rail { background:white; border-right:1px solid #dee5f0; }
-#nav { text-align:left; padding:0 10px; border:0; border-radius:8px; min-height:41px; color:#526680; }
+#nav { text-align:left; padding:0 10px; border:0; border-radius:8px; min-height:30px; color:#526680; }
 #nav:hover { background:#f1f5ff; color:#2351ce; }
 #nav:checked { background:#e9f0ff; color:#234fda; font-weight:600; }
 #nav:disabled { color:#94a4be; }
@@ -134,6 +134,11 @@ QPushButton:disabled { color:#91a0b5; background:#f3f6fa; border-color:#e5eaf3; 
 #flat { background:transparent; border:none; padding:0 5px; color:#526881; min-height:26px; }
 #flat:hover { color:#325fea; background:#e7eefa; }
 #flat:disabled { color:#9aa8bc; }
+QListWidget {background:white;border:none;outline:none;}
+QListWidget::item {padding:9px;border-radius:6px;}
+QListWidget::item:selected {background:#eaf0ff;color:#234fda;}
+QSpinBox {background:white;border:1px solid #d6dfeb;border-radius:6px;min-height:32px;padding:0 8px;}
+QCheckBox { spacing:7px; }
 QListWidget::indicator { width:16px; height:16px; }
 #link { text-align:left; padding:0 7px; background:#f6f8fc; border:0; color:#2a4b77; min-height:29px; }
 #link:hover { color:#325fea; background:#e9f0ff; }

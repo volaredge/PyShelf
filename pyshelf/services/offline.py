@@ -98,7 +98,7 @@ def _wheel(path, name, version, stop):
     )
 
 
-def wheels(folder, stop):
+def wheels(folder, stop, workers=4):
     jobs = []
     seen = set()
     total = 0
@@ -125,7 +125,7 @@ def wheels(folder, stop):
         return aborted.is_set() or stop()
 
     rows = [None] * len(jobs)
-    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="wheel-check") as pool:
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="wheel-check") as pool:
         try:
             for start in range(0, len(jobs), 16):
                 pending = {
@@ -351,8 +351,11 @@ def validate_delta(folder, plan, data):
                     queue.append(dep)
 
 
-def download(exe, data, parent, text, log, stop, destination_env=None):
+def download(
+    exe, data, parent, text, log, stop, destination_env=None, wheelhouse=None, online=True
+):
     specs = requirements(text)
+    opts = data.get("options", {})
     destination = Path(parent).resolve()
     destination.mkdir(parents=True, exist_ok=True)
     env = destination_env["target"] if destination_env else target(data)
@@ -408,7 +411,11 @@ def download(exe, data, parent, text, log, stop, destination_env=None):
             f.write_text("".join(f"{k}=={v}\n" for k, v in chosen.items()), encoding="utf-8")
             flags += ["--no-deps"]
             log(f"将下载 {len(chosen)} 个包，复用目标环境已有的 {len(base)} 个包。")
-        log("通过当前 pip 源下载 wheel 和关联依赖…")
+        if wheelhouse:
+            flags += ["--find-links", wheelhouse.resolve().as_uri()]
+        if not online:
+            flags += ["--no-index", "--no-cache-dir"]
+        log("通过当前 pip 源下载 wheel 和关联依赖…" if online else "仅使用本地仓库，不访问网络…")
         run_pip(
             exe,
             [
@@ -418,20 +425,22 @@ def download(exe, data, parent, text, log, stop, destination_env=None):
                 str(folder),
                 *flags,
                 "--timeout",
-                "30",
+                str(opts.get("timeout", 30)),
                 "--retries",
-                "2",
+                str(opts.get("retries", 2)),
                 "-r",
                 str(f),
             ],
             log,
             stop,
-            False,
+            not online,
             data.get("index", ""),
             markers,
         )
     log("正在计算 SHA-256，并验证离线依赖是否齐全…")
-    plan = dict(format=1, target=env, requests=specs, files=wheels(folder, stop))
+    plan = dict(
+        format=1, target=env, requests=specs, files=wheels(folder, stop, opts.get("hashers", 4))
+    )
     if cross:
         plan.update(format=2, base=base, python=full)
         check = dict(
@@ -466,7 +475,7 @@ def inspect_bundle(exe, data, directory, log, stop):
         )
     plan["requests"] = requirements("\n".join(plan["requests"]))
     log("正在核对文件清单和 SHA-256…")
-    rows = wheels(folder, stop)
+    rows = wheels(folder, stop, data.get("options", {}).get("hashers", 4))
     if rows != plan["files"]:
         raise ValueError("文件与清单不一致，可能有缺失、损坏或多余的 wheel。请重新复制完整目录。")
     plan["files"] = rows

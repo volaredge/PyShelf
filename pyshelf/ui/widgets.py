@@ -92,10 +92,12 @@ class Page(QWidget):
             return
         self.setEnabled(False)
         self.host.background = worker = Task(self, fn)
+        entry = self.host.tasks.begin(title)
         self.host.tell(title + "…")
         self.host.sync()
 
         def finish():
+            self.host.tasks.finish(entry, "失败" if worker.error else "完成", worker.error)
             self.host.background = None
             self.setEnabled(True)
             self.host.sync()

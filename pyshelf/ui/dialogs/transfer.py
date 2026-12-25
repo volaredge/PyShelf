@@ -219,6 +219,11 @@ class Transfer(QDialog):
         self.open.hide()
         h.addWidget(self.open)
         h.addStretch()
+        if not importing:
+            self.enqueue = button("后台下载", "playlist-plus", "soft")
+            self.enqueue.clicked.connect(self.background_download)
+            self.inputs.append(self.enqueue)
+            h.addWidget(self.enqueue)
         self.close_btn = button("关闭")
         self.close_btn.clicked.connect(self.reject)
         h.addWidget(self.close_btn)
@@ -269,6 +274,36 @@ class Transfer(QDialog):
     def record(self, txt):
         self.log.appendPlainText(txt)
         self.host.log(txt)
+        if self.job:
+            self.entry.log(txt)
+
+    def background_download(self):
+        parent = self.path.text().strip().strip('"')
+        try:
+            if not parent or not Path(parent).is_absolute():
+                raise ValueError("请选择完整保存目录。")
+            specs = "\n".join(offline.requirements(self.specs.toPlainText()))
+        except ValueError as exc:
+            self.state.setText(str(exc))
+            return
+        host = self.host
+        data = host.data.copy()
+        destination = self.targets.currentData()
+        exe = self.exe
+
+        def ready(answer, entry):
+            entry.folder = answer[0]
+            entry.log(answer[0])
+            return f"已下载 {len(answer[1]['files'])} 个包"
+
+        host.tasks.submit(
+            "离线下载 · " + specs.splitlines()[0],
+            lambda log, stop: offline.download(exe, data, parent, specs, log, stop, destination),
+            ready,
+        )
+        host.settings.setValue("downloadDir", parent)
+        host.prefs.values["downloadDir"] = parent
+        self.accept()
 
     def begin(self):
         if self.job:
@@ -281,6 +316,8 @@ class Transfer(QDialog):
             self.state.setText("请选择或填写完整目录路径。")
             return
         if self.ready:
+            if not self.host.guard(self, self.ready[1]["files"]):
+                return
             msg = QMessageBox(self)
             msg.setIcon(QMessageBox.Question)
             msg.setWindowTitle("确认离线导入")
@@ -327,6 +364,9 @@ class Transfer(QDialog):
         self.close_btn.setEnabled(not self.modified)
         for w in self.inputs:
             w.setEnabled(False)
+        self.entry = self.host.tasks.begin(
+            {"install": "离线安装", "inspect": "离线校验", "download": "离线下载"}[kind]
+        )
         self.job = TransferTask(self, kind, payload)
         self.job.message.connect(self.record)
         self.job.finished.connect(self.task_finished)
@@ -334,6 +374,11 @@ class Transfer(QDialog):
 
     def task_finished(self):
         job, self.job = self.job, None
+        self.host.tasks.finish(
+            self.entry,
+            ("已取消" if "取消" in job.error else "失败") if job.error else "完成",
+            job.error,
+        )
         job.deleteLater()
         self.busy.hide()
         self.close_btn.setEnabled(True)
@@ -365,8 +410,12 @@ class Transfer(QDialog):
             if self.modified:
                 self.result_text = "导入未完成，已重新扫描，请查看操作记录"
             return
-        self.host.settings.setValue(self.key, self.path.text().strip().strip('"'))
+        if not getattr(self, "temporary", False):
+            self.host.settings.setValue(self.key, self.path.text().strip().strip('"'))
         self.folder, plan = job.result
+        self.entry.folder = self.folder
+        if not self.importing:
+            self.host.prefs.values["downloadDir"] = self.path.text()
         rows = plan["files"]
         size = sum(p["size"] for p in rows) / 1048576
         self.open.show()

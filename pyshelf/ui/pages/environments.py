@@ -167,6 +167,7 @@ class Environments(Page):
         exe, folder, shared = dlg.exe, dlg.folder, dlg.shared
         switch = dlg.switch.isChecked()
         self.host.settings.setValue("venvParent", str(folder.parent))
+        self.host.prefs.values["venvParent"] = str(folder.parent)
 
         def ready(path):
             self.register([path])
