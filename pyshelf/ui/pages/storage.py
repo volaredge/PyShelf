@@ -45,7 +45,9 @@ class Storage(Page):
         self.search.setPlaceholderText("按包名筛选，默认按占用从大到小排列")
         self.search.textChanged.connect(self.filter)
         bar.addWidget(self.search, 1)
-        action(bar, "查看包详情", "package-variant-closed", self.show_package)
+        host.bind_feature(
+            action(bar, "查看包详情", "package-variant-closed", self.show_package), "library"
+        )
         v.addLayout(bar)
         self.t = table(["依赖包", "占用空间", "记录文件数", "占总量比例"], [0, 132, 128, 205])
         self.t.cellDoubleClicked.connect(lambda *_: self.show_package())
@@ -126,8 +128,7 @@ class Storage(Page):
         row = self.t.currentRow()
         if row >= 0:
             key = core.canonicalize_name(self.t.item(row, 0).text())
-            if key in self.host.packages:
-                self.host.navigate(0)
+            if key in self.host.packages and self.host.navigate(0):
                 self.host.go(key)
 
     def open_cache(self):

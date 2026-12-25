@@ -157,8 +157,7 @@ class Graph(Page):
             self.focus(key)
 
     def go(self):
-        if self.key:
-            self.host.navigate(0)
+        if self.key and self.host.navigate(0):
             self.host.go(self.key)
 
     def fit(self):
@@ -179,7 +178,7 @@ class Graph(Page):
         self.scene.clear()
         self.key = key
         p = self.host.packages.get(key)
-        self.detail.setEnabled(bool(p))
+        self.detail.setEnabled(bool(p) and self.host.enabled("library"))
         if not p:
             self.left.setText("尚未选择依赖")
             self.right.clear()

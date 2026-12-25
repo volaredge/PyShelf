@@ -52,10 +52,15 @@ class Repository(Page):
         col = box(vertical=True, gap=7)
         self.online = QCheckBox("允许使用当前软件源补齐依赖")
         self.online.setToolTip("允许 pip 合并本地和在线候选，未固定版本可能选择更新的在线版本。")
-        col.addWidget(self.online)
+        col.addWidget(host.bind_feature(self.online, "download"))
         bar = box(gap=7)
         action(bar, "导出离线包", "tray-arrow-down", lambda: self.resolve(False))
-        action(bar, "校验并安装", "check-circle-outline", lambda: self.resolve(True), "primary")
+        host.bind_feature(
+            action(
+                bar, "校验并安装", "check-circle-outline", lambda: self.resolve(True), "primary"
+            ),
+            "import",
+        )
         col.addLayout(bar)
         h.addLayout(col)
         self.rows = []
@@ -106,6 +111,7 @@ class Repository(Page):
             lambda log, stop: repository.ingest(src, dest, known, log, stop),
             ready,
             "repo",
+            requires=("repository",),
         )
 
     def scan(self):
@@ -113,7 +119,7 @@ class Repository(Page):
         if not dest:
             return
         known = self.host.prefs.catalog(dest)
-        self.count.setText("校验已提交 · 进度与错误见任务中心")
+        self.count.setText(self.host.tasks.submission_note("校验"))
 
         def ready(rows, e):
             if self.path.text() == dest:
@@ -121,7 +127,11 @@ class Repository(Page):
             return f"共 {len(rows)} 项"
 
         self.host.tasks.submit(
-            "校验仓库", lambda log, stop: repository.catalog(dest, known, log, stop), ready, "repo"
+            "校验仓库",
+            lambda log, stop: repository.catalog(dest, known, log, stop),
+            ready,
+            "repo",
+            requires=("repository",),
         )
 
     def render(self, rows):
@@ -159,6 +169,8 @@ class Repository(Page):
 
     def resolve(self, install):
         h = self.host
+        if not h.permit("repository") or (install and not h.permit("import")):
+            return
         if "pip" not in h.packages or h.job or h.background:
             h.tell("请等待环境准备完成并选择有 pip 的解释器。")
             return
@@ -183,7 +195,7 @@ class Repository(Page):
             )
             if not parent:
                 return
-        online = self.online.isChecked()
+        online = self.online.isChecked() and h.enabled("download")
         data = h.data.copy()
         exe = h.env.currentData()
 
@@ -192,6 +204,8 @@ class Repository(Page):
             entry.folder = folder
             if (
                 install
+                and h.enabled("import")
+                and h.enabled("repository")
                 and h.env.currentData() == exe
                 and not (h.job or h.background or getattr(h, "transfer_dialog", None))
                 and self.isVisible()
@@ -205,7 +219,9 @@ class Repository(Page):
                     ),
                 )
             return f"已生成 {len(plan['files'])} 个包" + (
-                "，临时目录可在本次会话的任务中心打开" if install else ""
+                "，临时目录可在本次会话的任务中心打开"
+                if install and h.enabled("tasks") and h.shown("tasks")
+                else ""
             )
 
         h.tasks.submit(
@@ -215,6 +231,9 @@ class Repository(Page):
             ),
             ready,
             "repo",
+            requires=("repository",)
+            + (("import",) if install else ())
+            + (("download",) if online else ()),
         )
 
 

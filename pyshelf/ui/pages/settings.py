@@ -15,15 +15,14 @@ from PySide6.QtWidgets import (
 
 from pyshelf.data.preferences import DEFAULTS
 from pyshelf.services import core, sources
+from pyshelf.ui.pages.menu import MenuSettings
 from pyshelf.ui.style import BLUE, GREEN, INK, MUTED, ORANGE, box, label
 from pyshelf.ui.widgets import Page, action, card, put, table
 
 
 class Settings(Page):
     def __init__(self, host):
-        super().__init__(
-            host, "设置中心", "设置保存在本机，仅影响 PyShelf。软件源和连接诊断在第二个选项卡。"
-        )
+        super().__init__(host, "设置中心", "管理本机的常规设置、软件源、版本锁定与菜单入口。")
         self.tabs = QTabWidget()
         self.tabs.setStyleSheet(
             "QTabWidget::pane{border:0;} QTabBar::tab{padding:10px 22px;background:#edf1f9;color:#596f90;} QTabBar::tab:selected{background:white;color:#2555d6;font-weight:600;}"
@@ -96,9 +95,13 @@ class Settings(Page):
         actions = box(gap=8)
         actions.addWidget(label("规则按解释器路径保存，外部工具的变更不受此处限制。", 12, MUTED))
         actions.addStretch()
-        action(actions, "在详情中查看", "package-variant-closed", self.view_lock)
+        host.bind_feature(
+            action(actions, "在详情中查看", "package-variant-closed", self.view_lock), "library"
+        )
         action(actions, "解除锁定", "lock-open-outline", self.unlock, "soft")
         section.addLayout(actions)
+        self.menu = MenuSettings(host)
+        self.tabs.addTab(self.menu, "功能控制")
         self.load(host.prefs.values)
 
     def refresh(self):
@@ -130,8 +133,8 @@ class Settings(Page):
             return
         key = self.locks.item(i, 0).text()
         if key in self.host.packages:
-            self.host.navigate(0)
-            self.host.go(key)
+            if self.host.navigate(0):
+                self.host.go(key)
         else:
             self.host.tell("当前环境未安装此包。")
 
@@ -334,10 +337,11 @@ class Network(QWidget):
             self.render()
             self.title.setText(f"测试包 {package}  ·  已检测 {len(answer)} 个源")
 
-        self.title.setText("测速已提交，进度与错误见任务中心")
+        self.title.setText(self.host.tasks.submission_note("测速"))
         self.host.tasks.submit(
             "软件源测速",
             lambda log, stop: sources.diagnose(urls, package, timeout, log, stop),
             ready,
             "sources",
+            requires=("source",),
         )

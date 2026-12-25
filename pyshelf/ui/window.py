@@ -27,6 +27,7 @@ from pyshelf.data import workspace
 from pyshelf.data.preferences import Preferences
 from pyshelf.services import core
 from pyshelf.ui.dialogs.packages import Manager, SourceDialog
+from pyshelf.ui.features import PAGES, FeatureControls, normalize
 from pyshelf.ui.jobs import PackageJobsMixin
 from pyshelf.ui.pages.environments import Environments
 from pyshelf.ui.pages.graph import Graph
@@ -42,7 +43,7 @@ from pyshelf.ui.protection import Protection
 from pyshelf.ui.style import BLUE, INK, MUTED, box, button, icon, label, logo
 
 
-class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection):
+class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, FeatureControls):
     def __init__(self, settings=None, paths=None):
         super().__init__()
         self.setWindowTitle(f"PyShelf {__version__}  ·  Python 依赖管理")
@@ -55,6 +56,11 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection):
             else None
         )
         self.prefs = Preferences(self.settings, self.store)
+        self.feature_links = []
+        try:
+            self.features = normalize(self.prefs.read("menu", "features"))
+        except (TypeError, ValueError):
+            self.features = normalize()
         self.locks = {}
         self.background = None
         try:
@@ -88,7 +94,7 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection):
         row.addWidget(mark)
         row.addWidget(label("PyShelf", 22, INK, True))
         row.addSpacing(15)
-        divider = QFrame()
+        self.top_rule = divider = QFrame()
         divider.setObjectName("rule")
         divider.setFixedSize(1, 24)
         row.addWidget(divider)
@@ -123,7 +129,7 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection):
         self.task_button = button("任务中心", "playlist-check", "soft")
         self.task_button.clicked.connect(lambda: self.navigate(9))
         row.addWidget(self.task_button)
-        settings_btn = button("", "cog-outline", "flat", "设置中心")
+        self.settings_button = settings_btn = button("", "cog-outline", "flat", "设置中心")
         settings_btn.clicked.connect(lambda: self.navigate(10))
         row.addWidget(settings_btn)
         root.addWidget(top)
@@ -137,23 +143,13 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection):
         nav = box(rail, True, (10, 11, 10, 10), 3)
         self.nav = QButtonGroup(self)
         self.nav_buttons = []
-        for i, title, glyph, section in [
-            (0, "依赖管理", "package-variant-closed", "工作区"),
-            (6, "项目分析", "folder-search-outline", ""),
-            (1, "依赖图谱", "graph-outline", ""),
-            (8, "依赖模板", "bookmark-outline", ""),
-            (3, "虚拟环境", "layers-outline", "环境与部署"),
-            (2, "环境快照", "camera-outline", ""),
-            (7, "离线仓库", "archive-outline", ""),
-            (9, "任务中心", "playlist-check", "工具"),
-            (4, "磁盘与缓存", "harddisk", ""),
-            (5, "操作历史", "history", ""),
-            (10, "设置中心", "cog-outline", ""),
-        ]:
-            if section:
-                if i:
-                    nav.addSpacing(7)
+        self.sections = {}
+        for i, feature in PAGES.items():
+            title, glyph, section = feature.title, feature.icon, feature.group
+            if section not in self.sections:
                 group = label("   " + section, 12, MUTED, True)
+                group.setContentsMargins(0, 6, 0, 0)
+                self.sections[section] = group
                 nav.addWidget(group)
             item = button("  " + title, glyph, "nav")
             item.setToolTip(title)
@@ -187,7 +183,7 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection):
         )
         self.stop = button("取消检查", "close-circle-outline", "flat")
         self.stop.clicked.connect(self.cancel)
-        logs = button("操作记录", "text-box-outline", "flat")
+        self.log_button = logs = button("操作记录", "text-box-outline", "flat")
         logs.clicked.connect(self.show_logs)
         bottom.addWidget(self.busy)
         bottom.addWidget(self.status, 1)
@@ -201,7 +197,7 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection):
         self.source.clicked.connect(self.pick_source)
         bottom.addWidget(self.source)
         bottom.addWidget(logs)
-        separator = QFrame()
+        self.bottom_rule = separator = QFrame()
         separator.setObjectName("rule")
         separator.setFixedSize(1, 14)
         bottom.addWidget(separator)
@@ -218,18 +214,18 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection):
         self.preferences = Settings(self)
         for page in (self.projects, self.repository, self.templates, self.tasks, self.preferences):
             self.stack.addWidget(page)
-        for key, func in [("Ctrl+F", self.search.setFocus), ("F5", self.scan)]:
-            from PySide6.QtGui import QShortcut
+        from PySide6.QtGui import QShortcut
 
-            QShortcut(key, self, activated=func)
-        self.sync()
+        self.find_shortcut = QShortcut("Ctrl+F", self, activated=self.search_library)
+        QShortcut("F5", self, activated=self.scan)
+        self.apply_features(initial=True)
         self.fill()
         self.paths = paths
         QTimer.singleShot(0, self.load_paths)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        if not hasattr(self, "nav_buttons"):
+        if not hasattr(self, "preferences"):
             return
         self.layout_rail()
 
@@ -240,26 +236,28 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection):
         for w, title, glyph in self.nav_buttons:
             w.setText("" if small else "  " + title)
             w.setFixedHeight(34 if self.height() < 720 else 39)
-        for w in self.rail.findChildren(QLabel):
-            w.setVisible(not small)
+        for section, group in self.sections.items():
+            group.setVisible(
+                not small and any(self.shown(f.key) for f in PAGES.values() if f.group == section)
+            )
         for i, width in enumerate([88, 88, 80] if self.width() < 1160 else [106, 106, 92], 1):
             self.table.setColumnWidth(i, width)
 
     def navigate(self, index):
-        if (
-            (self.job or self.background)
-            and index not in (9, 0, 1, 5)
-            and not (self.job and self.kind == "updates" and index in (6, 7, 8))
-        ):
+        if index not in PAGES:
+            return False
+        if not self.page_available(index):
             self.nav.button(self.stack.currentIndex()).setChecked(True)
-            self.tell("当前任务结束后可进入此页")
-            return
+            if self.permit(PAGES[index].key):
+                self.tell("当前任务结束后可进入此页")
+            return False
         self.nav.button(index).setChecked(True)
         self.stack.setCurrentIndex(index)
         if index:
             self.stack.currentWidget().refresh()
         elif self.current in self.packages:
             self.filter_rows()
+        return True
 
     def record(self, action, status, detail):
         self.store.record(self.env.currentData(), action, status, detail)
@@ -336,12 +334,16 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection):
         )
 
     def pick_source(self):
+        if not self.permit("source"):
+            return
         dialog = SourceDialog(self)
         if dialog.exec():
             self.apply_source(dialog.index)
         dialog.deleteLater()
 
     def apply_source(self, url):
+        if not self.permit("source"):
+            return
         if self.job or self.background:
             return
         if self.index != url:
@@ -360,6 +362,8 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection):
             self.preferences.network.render()
 
     def manage(self, batch=False, initial=""):
+        if not self.permit("library"):
+            return
         if self.job or self.background or "pip" not in self.packages:
             return
         if core.Version(self.packages["pip"]["version"]) < core.Version("22.2"):
@@ -368,6 +372,8 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection):
         self.run_dialog(Manager(self, batch, initial))
 
     def transfer(self, importing, target_doc=None, specs="", folder=""):
+        if not self.permit("import" if importing else "download"):
+            return
         if self.job or self.background or not self.data or "pip" not in self.packages:
             return
         from pyshelf.ui.dialogs.transfer import Transfer
@@ -400,6 +406,8 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection):
         dlg.deleteLater()
 
     def save(self):
+        if not self.permit("library"):
+            return
         items = self.packages
         filename = "requirements.txt"
         if self.data.get("shared"):
@@ -439,26 +447,32 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection):
         self.log(datetime.now().strftime("[%H:%M:%S] ") + text)
 
     def show_logs(self):
+        if not self.permit("logs"):
+            return
         self.log_dialog.show()
         self.log_dialog.raise_()
         self.log_dialog.activateWindow()
 
     def sync(self):
         busy = self.job is not None or self.background is not None
-        for i in range(self.stack.count()):
-            self.nav.button(i).setEnabled(
-                not busy
-                or i in (9, 0, 1, 5)
-                or bool(self.job and self.kind == "updates" and i in (6, 7, 8))
-            )
+        for i in PAGES:
+            self.nav.button(i).setEnabled(self.page_available(i))
+        self.task_button.setEnabled(self.page_available(9))
+        self.settings_button.setEnabled(self.page_available(10))
+        self.log_button.setEnabled(self.enabled("logs"))
         self.env.setEnabled(not busy)
         self.choose.setEnabled(not busy)
-        self.source.setEnabled(not busy)
+        self.source.setEnabled(not busy and self.enabled("source"))
+        self.stack.widget(0).setEnabled(self.enabled("library"))
         self.refresh.setEnabled(not busy and self.env.currentIndex() >= 0)
         self.export.setEnabled(not busy and bool(self.packages))
         self.check.setEnabled(not busy and "pip" in self.packages)
-        for w in (self.download, self.local, self.install):
-            w.setEnabled(not busy and "pip" in self.packages)
+        for w, key in [
+            (self.download, "download"),
+            (self.local, "import"),
+            (self.install, "library"),
+        ]:
+            w.setEnabled(self.enabled(key) and not busy and "pip" in self.packages)
         available = sum(1 for p in self.packages.values() if self.allowed(p))
         self.batch.setEnabled(not busy and bool(available) and "pip" in self.packages)
         self.batch.setToolTip(
@@ -473,8 +487,11 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection):
 
     def closeEvent(self, event):
         if any(e.work for e in self.tasks.active()):
-            self.navigate(9)
-            self.tell("请等待后台任务完成或在任务中心取消后关闭。")
+            if self.enabled("tasks"):
+                self.navigate(9)
+                self.tell("请等待后台任务完成或在任务中心取消后关闭。")
+            else:
+                self.tell("后台任务运行中，请等待完成后再关闭。")
             event.ignore()
             return
         if self.background:

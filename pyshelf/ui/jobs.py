@@ -66,6 +66,8 @@ class PackageJobsMixin:
             self.start("updates")
 
     def confirm_upgrade(self):
+        if not self.permit("library"):
+            return
         item = self.packages.get(self.current)
         if not item or self.job or self.background or not self.allowed(item):
             return
@@ -104,6 +106,8 @@ class PackageJobsMixin:
             self.start("upgrade", item)
 
     def start(self, kind, item=None):
+        if kind != "scan" and not self.permit("library"):
+            return
         if self.job or self.background:
             return
         path = self.env.currentData()

@@ -27,18 +27,28 @@ def write_specs(owner, text):
             QMessageBox.warning(owner, "保存失败", str(exc))
 
 
+ACTIONS = {
+    "template": "templates",
+    "repository": "repository",
+    "install": "library",
+    "download": "download",
+}
+
+
 def send(page, op, text):
     h = page.host
+    if op in ACTIONS and not h.permit(ACTIONS[op]):
+        return
     try:
         specs = "\n".join(offline.requirements(text))
         if op == "export":
             write_specs(page, specs)
         elif op == "template":
-            h.navigate(8)
-            h.templates.draft(specs)
+            if h.navigate(8):
+                h.templates.draft(specs)
         elif op == "repository":
-            h.navigate(7)
-            h.repository.specs.setPlainText(specs)
+            if h.navigate(7):
+                h.repository.specs.setPlainText(specs)
         elif h.job or h.background or "pip" not in h.packages:
             raise ValueError("请等待环境就绪，并选择已安装 pip 的解释器。")
         elif op == "install":
@@ -59,13 +69,15 @@ def links(page, layout, template=False):
     ]:
         if op == "template" and template:
             continue
-        action(
+        link = action(
             layout,
             text,
             glyph,
             lambda key=op: send(page, key, page.specs_text()),
             "primary" if op == "install" else "flat" if op in ("export", "template") else "",
         )
+        if op in ACTIONS:
+            page.host.bind_feature(link, ACTIONS[op])
 
 
 class Projects(Page):
@@ -117,7 +129,7 @@ class Projects(Page):
             self.count.setText("请选择有效项目目录和 Python 环境")
             return
         data = self.host.data
-        self.count.setText("分析任务已提交，进度与错误见任务中心")
+        self.count.setText(self.host.tasks.submission_note("分析任务"))
 
         def ready(answer, entry):
             rows, n, errors = answer
@@ -131,7 +143,11 @@ class Projects(Page):
             return f"分析 {n} 个文件 · 跳过 {len(errors)} 个"
 
         self.host.tasks.submit(
-            "项目分析", lambda log, stop: projects.analyse(root, data, log, stop), ready, "project"
+            "项目分析",
+            lambda log, stop: projects.analyse(root, data, log, stop),
+            ready,
+            "project",
+            requires=("projects",),
         )
 
     def refresh(self):

@@ -21,6 +21,7 @@ class Entry:
     done: object = None
     cancel: object = None
     group: str = ""
+    requires: tuple[str, ...] = ()
     state: str = "等待中"
     logs: list = field(default_factory=list)
     folder: str = ""
@@ -104,12 +105,40 @@ class Tasks(Page):
         self.changed()
         return entry
 
-    def submit(self, name, work, done=None, group="", exe=None):
-        entry = Entry(name, exe or self.host.env.currentData() or "", work, done, group=group)
+    def submission_note(self, name):
+        if self.host.shown("tasks") and self.host.enabled("tasks"):
+            return name + "已提交，进度与错误见任务中心"
+        return name + "已提交，结果见底部状态栏"
+
+    def submit(self, name, work, done=None, group="", exe=None, requires=()):
+        if not all(self.host.permit(k) for k in requires):
+            return None
+        entry = Entry(
+            name,
+            exe or self.host.env.currentData() or "",
+            work,
+            done,
+            group=group,
+            requires=requires,
+        )
         self.entries.insert(0, entry)
-        self.host.tell("已提交 · " + name + "，可在任务中心查看")
+        self.host.tell(
+            "已提交 · "
+            + name
+            + (
+                "，可在任务中心查看"
+                if self.host.enabled("tasks") and self.host.shown("tasks")
+                else ""
+            )
+        )
         self.schedule()
         return entry
+
+    def apply_features(self):
+        for entry in self.entries:
+            if entry.state == "等待中" and not all(self.host.enabled(k) for k in entry.requires):
+                self.finish(entry, "已取消", "相关功能已停用")
+        self.details()
 
     def schedule(self):
         running = [e for e in self.active() if e.worker]
@@ -208,7 +237,14 @@ class Tasks(Page):
     def details(self, *_):
         e = self.selected()
         self.stop.setEnabled(bool(e and e.state in {"运行中", "等待中"} and (e.cancel or e.work)))
-        self.retry.setEnabled(bool(e and e.work and e.state in {"失败", "已取消"}))
+        self.retry.setEnabled(
+            bool(
+                e
+                and e.work
+                and e.state in {"失败", "已取消"}
+                and all(self.host.enabled(k) for k in e.requires)
+            )
+        )
         self.open.setEnabled(bool(e and e.folder))
         text = (
             "\n".join([e.exe, *e.logs])
@@ -236,7 +272,7 @@ class Tasks(Page):
     def repeat(self):
         e = self.selected()
         if e and e.work and e.state not in ACTIVE:
-            self.submit(e.name, e.work, e.done, e.group, e.exe)
+            self.submit(e.name, e.work, e.done, e.group, e.exe, requires=e.requires)
 
     def toggle(self):
         self.paused = not self.paused

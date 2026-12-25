@@ -157,9 +157,14 @@ class Snapshots(Page):
         n = len(self.specs())
         self.n.setText(f"已选择 {n} 项")
         self.restore.setEnabled(
-            n > 0 and self.have.currentData() == 0 and "pip" in self.host.packages
+            self.host.enabled("library")
+            and n > 0
+            and self.have.currentData() == 0
+            and "pip" in self.host.packages
         )
-        self.delta.setEnabled(n > 0 and "pip" in self.host.packages)
+        self.delta.setEnabled(
+            self.host.enabled("download") and n > 0 and "pip" in self.host.packages
+        )
 
     def save(self):
         if not self.host.data:

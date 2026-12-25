@@ -9,7 +9,9 @@ from pyshelf.ui.widgets import Page, action, card, put, table
 class History(Page):
     def __init__(self, host):
         super().__init__(host, "操作历史", "记录保存在本机。选择任意一行查看环境和结果详情。")
-        action(self.heading, "本次日志", "text-box-outline", host.show_logs)
+        host.bind_feature(
+            action(self.heading, "本次日志", "text-box-outline", host.show_logs), "logs"
+        )
         action(self.heading, "刷新", "refresh", self.refresh)
         v = card(self.v, weight=1)
         bar = box(gap=14)

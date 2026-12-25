@@ -33,6 +33,7 @@ class Environments(Page):
         self.show_shared = action(
             self.overview, "查看引用包", "package-variant-closed", self.public_packages, "soft"
         )
+        host.bind_feature(self.show_shared, "library")
         v = card(self.v, weight=1)
         self.info = label("", 13, MUTED)
         self.info.setWordWrap(True)
@@ -181,7 +182,8 @@ class Environments(Page):
         )
 
     def public_packages(self):
-        self.host.navigate(0)
+        if not self.host.navigate(0):
+            return
         self.host.search.clear()
         self.host.filter_mode(0)
         self.host.scope.setCurrentIndex(2)

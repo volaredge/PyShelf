@@ -72,6 +72,8 @@ def run():
                 window.capture("自检")
                 for idx in (1, 2, 3, 5, 6, 7, 8, 9, 10, 0):
                     window.navigate(idx)
+                    if idx == 10:
+                        window.preferences.tabs.setCurrentWidget(window.preferences.menu)
                     if window.stack.currentWidget().grab().isNull():
                         app.exit(5)
                         return

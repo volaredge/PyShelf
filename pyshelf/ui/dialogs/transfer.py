@@ -143,6 +143,7 @@ class Transfer(QDialog):
                     )
             target_row.addWidget(self.targets, 1)
             pick = button("载入内网快照", "file-document-outline")
+            pick.setVisible(host.enabled("snapshots"))
             pick.clicked.connect(self.pick_snapshot)
             target_row.addWidget(pick)
             self.inputs.extend([self.targets, pick])
@@ -242,6 +243,8 @@ class Transfer(QDialog):
         self.targets.setCurrentIndex(self.targets.count() - 1)
 
     def pick_snapshot(self):
+        if not self.host.permit("snapshots"):
+            return
         path, _ = QFileDialog.getOpenFileName(self, "载入内网快照", "", "PyShelf 快照 (*.json)")
         if path:
             try:
@@ -300,6 +303,7 @@ class Transfer(QDialog):
             "离线下载 · " + specs.splitlines()[0],
             lambda log, stop: offline.download(exe, data, parent, specs, log, stop, destination),
             ready,
+            requires=("download",),
         )
         host.settings.setValue("downloadDir", parent)
         host.prefs.values["downloadDir"] = parent
