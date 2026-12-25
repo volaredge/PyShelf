@@ -1,0 +1,35 @@
+"""Run Qt suites in separate interpreters so windows and event loops stay isolated."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SUITES = [
+    ["-m", "unittest", "-v", "tests.test_pyshelf", "tests.test_offline"],
+    ["-m", "tests.test_manage"],
+    ["-m", "tests.test_transfer_ui"],
+    ["-m", "tests.test_pages"],
+    ["-m", "tests.test_private"],
+    ["main.py", "--self-test"],
+]
+
+
+def run():
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1")
+    failed = []
+    for args in SUITES:
+        print("Running", *args, flush=True)
+        result = subprocess.run([sys.executable, "-X", "utf8", *args], cwd=ROOT, env=env)
+        if result.returncode != 0:
+            failed.append(" ".join(args))
+    if failed:
+        print("Failed:", *failed, sep="\n")
+        return 1
+    print("All suites passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(run())
