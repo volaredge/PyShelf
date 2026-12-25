@@ -1,0 +1,343 @@
+"""Local settings and explicit software source diagnostics."""
+
+from pathlib import Path
+
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QFileDialog,
+    QFormLayout,
+    QLineEdit,
+    QMessageBox,
+    QSpinBox,
+    QTabWidget,
+    QWidget,
+)
+
+from pyshelf.data.preferences import DEFAULTS
+from pyshelf.services import core, sources
+from pyshelf.ui.style import BLUE, GREEN, INK, MUTED, ORANGE, box, label
+from pyshelf.ui.widgets import Page, action, card, put, table
+
+
+class Settings(Page):
+    def __init__(self, host):
+        super().__init__(
+            host, "设置中心", "设置保存在本机，仅影响 PyShelf。软件源和连接诊断在第二个选项卡。"
+        )
+        self.tabs = QTabWidget()
+        self.tabs.setStyleSheet(
+            "QTabWidget::pane{border:0;} QTabBar::tab{padding:10px 22px;background:#edf1f9;color:#596f90;} QTabBar::tab:selected{background:white;color:#2555d6;font-weight:600;}"
+        )
+        self.v.addWidget(self.tabs, 1)
+        basic = QWidget()
+        self.tabs.addTab(basic, "常规与性能")
+        outer = box(basic, True, gap=10)
+        v = card(outer, weight=1, pad=18, gap=12)
+        v.addWidget(label("默认目录", 15, INK, True))
+        self.fields = {}
+        for key, name in [
+            ("repository", "离线仓库"),
+            ("downloadDir", "离线下载"),
+            ("venvParent", "新建环境"),
+        ]:
+            bar = box(gap=12)
+            bar.addWidget(label(name))
+            w = QLineEdit()
+            w.setPlaceholderText("未指定，使用时选择")
+            w.setClearButtonEnabled(True)
+            self.fields[key] = w
+            bar.addWidget(w, 1)
+            action(bar, "选择目录", "folder-open-outline", lambda edit=w: self.pick(edit))
+            v.addLayout(bar)
+        v.addSpacing(4)
+        v.addWidget(label("任务与网络", 15, INK, True))
+        row = box(gap=26)
+        v.addLayout(row)
+        for fields in [
+            [
+                ("workers", "同时运行的后台任务", 1, 4),
+                ("queries", "更新查询并行数上限", 1, 8),
+                ("hashers", "离线校验线程数", 1, 8),
+            ],
+            [("timeout", "连接超时（秒）", 3, 90), ("retries", "联网失败重试次数", 0, 5)],
+        ]:
+            form = QFormLayout()
+            form.setSpacing(10)
+            for key, name, low, high in fields:
+                spin = QSpinBox()
+                spin.setRange(low, high)
+                self.fields[key] = spin
+                form.addRow(name, spin)
+            row.addLayout(form, 1)
+        v.addStretch()
+        bar = box(gap=22)
+        for key, name in [("restore", "启动时恢复上次环境"), ("compact", "始终收起侧边栏文字")]:
+            w = QCheckBox(name)
+            bar.addWidget(w)
+            self.fields[key] = w
+        bar.addStretch()
+        v.addLayout(bar)
+        bar = box(gap=8)
+        self.note = label("新设置对之后提交的任务生效。", 12, MUTED)
+        bar.addWidget(self.note, 1)
+        action(bar, "恢复默认", None, lambda: self.load(DEFAULTS), "flat")
+        action(bar, "保存设置", "content-save-outline", self.save, "primary")
+        outer.addLayout(bar)
+        self.network = Network(host)
+        self.tabs.addTab(self.network, "软件源与连接诊断")
+        self.rules = QWidget()
+        self.tabs.addTab(self.rules, "版本锁定")
+        section = card(box(self.rules, True), weight=1)
+        self.scope = label("", 13, INK, True)
+        self.scope.setWordWrap(True)
+        section.addWidget(self.scope)
+        self.locks = table(["包名称", "约束", "已装版本", "状态"], [0, 210, 136, 135])
+        section.addWidget(self.locks, 1)
+        actions = box(gap=8)
+        actions.addWidget(label("规则按解释器路径保存，外部工具的变更不受此处限制。", 12, MUTED))
+        actions.addStretch()
+        action(actions, "在详情中查看", "package-variant-closed", self.view_lock)
+        action(actions, "解除锁定", "lock-open-outline", self.unlock, "soft")
+        section.addLayout(actions)
+        self.load(host.prefs.values)
+
+    def refresh(self):
+        self.load(self.host.prefs.values)
+        self.network.render()
+        self.render_locks()
+
+    def render_locks(self):
+        from pyshelf.services.policy import violation
+
+        h = self.host
+        self.scope.setText(
+            f"{len(h.locks)} 条锁定规则   ·   " + (h.env.currentData() or "未选择环境")
+        )
+        self.locks.setRowCount(len(h.locks))
+        for i, (name, rule) in enumerate(sorted(h.locks.items())):
+            v = h.packages.get(name, {}).get("version")
+            put(self.locks, i, 0, name)
+            put(self.locks, i, 1, rule, BLUE)
+            put(self.locks, i, 2, v or "—", MUTED)
+            status = "未安装" if not v else "不符合" if violation(h.locks, name, v) else "符合"
+            put(self.locks, i, 3, status, GREEN if status == "符合" else ORANGE)
+        if h.locks:
+            self.locks.setCurrentCell(0, 0)
+
+    def view_lock(self):
+        i = self.locks.currentRow()
+        if i < 0:
+            return
+        key = self.locks.item(i, 0).text()
+        if key in self.host.packages:
+            self.host.navigate(0)
+            self.host.go(key)
+        else:
+            self.host.tell("当前环境未安装此包。")
+
+    def unlock(self):
+        from pyshelf.services.policy import identity
+
+        h = self.host
+        i = self.locks.currentRow()
+        if i < 0 or h.job or h.background:
+            return
+        key = self.locks.item(i, 0).text()
+        if (
+            QMessageBox.question(
+                self,
+                "解除版本锁定",
+                f"解除 {key} 的版本约束？",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            != QMessageBox.Yes
+        ):
+            return
+        rules = h.locks.copy()
+        rules.pop(key, None)
+        h.prefs.save("locks", identity(h.env.currentData()), rules)
+        h.locks = rules
+        h.fill(h.current)
+        h.sync()
+        self.render_locks()
+
+    def pick(self, edit):
+        folder = QFileDialog.getExistingDirectory(self, "选择默认目录", edit.text())
+        if folder:
+            edit.setText(folder)
+
+    def load(self, options):
+        for key, w in self.fields.items():
+            if isinstance(w, QCheckBox):
+                w.setChecked(options[key])
+            elif isinstance(w, QSpinBox):
+                w.setValue(options[key])
+            else:
+                w.setText(options[key])
+        self.note.setText("离开本页前请保存更改。")
+
+    def save(self):
+        values = {}
+        for key, w in self.fields.items():
+            if isinstance(w, QCheckBox):
+                value = w.isChecked()
+            elif isinstance(w, QSpinBox):
+                value = w.value()
+            else:
+                value = w.text().strip()
+                if value and (not Path(value).is_absolute() or not Path(value).is_dir()):
+                    self.note.setText("请填写可访问的绝对目录路径。")
+                    return
+            values[key] = value
+        for k, v in values.items():
+            self.host.settings.setValue(k, v)
+        self.host.prefs.values.update(values)
+        if self.host.data:
+            self.host.data["options"] = self.host.prefs.options()
+        self.host.layout_rail()
+        self.host.tasks.schedule()
+        self.note.setText("设置已保存，后续任务使用新配置。")
+
+
+class Network(QWidget):
+    def __init__(self, host):
+        super().__init__()
+        self.host = host
+        self.results = {}
+        v = card(box(self, True), weight=1)
+        self.title = label("", 14, BLUE, True)
+        v.addWidget(self.title)
+        bar = box(gap=10)
+        self.name = QLineEdit()
+        self.name.setPlaceholderText("自定义名称")
+        self.name.setMaximumWidth(172)
+        bar.addWidget(self.name)
+        self.url = QLineEdit()
+        self.url.setPlaceholderText("https://packages.example.com/simple")
+        bar.addWidget(self.url, 1)
+        action(bar, "保存自定义源", "plus", self.save)
+        v.addLayout(bar)
+        self.t = table(["名称", "索引地址", "响应耗时", "连接诊断"], [130, 0, 96, 222])
+        self.t.cellDoubleClicked.connect(self.edit)
+        v.addWidget(self.t, 1)
+        self.package = QLineEdit("pip")
+        self.package.setMaximumWidth(136)
+        self.package.setPlaceholderText("测试包名")
+        bar = box(gap=7)
+        bar.addWidget(self.package)
+        action(bar, "检测所选", "timer-outline", lambda: self.test(False))
+        action(bar, "全部测速", "speedometer", lambda: self.test(True))
+        bar.addStretch()
+        action(bar, "移除自定义源", "trash-can-outline", self.remove, "flat")
+        action(bar, "使用所选源", "check", self.use, "primary")
+        v.addLayout(bar)
+        info = label(
+            "仅在手动检测时向所选 HTTPS 源发送测试包名。使用系统网络配置并校验证书，耗时包含连接和读取首段响应。pip 默认配置请用底部入口选择。",
+            12,
+            MUTED,
+        )
+        info.setWordWrap(True)
+        v.addWidget(info)
+        self.render()
+
+    def render(self):
+        self.title.setText("当前软件源  ·  " + self.host.source_name())
+        self.rows = [(k, v) for k, v in (core.INDEXES | self.host.prefs.sources).items() if v]
+        self.t.setRowCount(len(self.rows))
+        for i, (name, url) in enumerate(self.rows):
+            put(self.t, i, 0, name, BLUE if self.host.index == url else INK)
+            put(self.t, i, 1, url, MUTED)
+            ms, status = self.results.get(url, (None, "尚未检测"))
+            put(self.t, i, 2, f"{ms} ms" if ms is not None else "—", MUTED)
+            put(
+                self.t, i, 3, status, GREEN if status == "可用" else MUTED if ms is None else ORANGE
+            )
+        if self.t.currentRow() < 0 and self.rows:
+            self.t.setCurrentCell(0, 0)
+
+    def edit(self, i, *_):
+        name, url = self.rows[i]
+        if name in self.host.prefs.sources:
+            self.name.setText(name)
+            self.url.setText(url)
+
+    def save(self):
+        name = self.name.text().strip()
+        try:
+            url = core.validate_index(self.url.text().strip())
+            if not url or not name or name in core.INDEXES or name == "自定义 HTTPS 源":
+                raise ValueError("请输入自定义名称和有效 HTTPS 地址。")
+            if (
+                name in self.host.prefs.sources
+                and QMessageBox.question(
+                    self,
+                    "修改软件源",
+                    "替换同名软件源的地址？",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                != QMessageBox.Yes
+            ):
+                return
+            self.host.prefs.sources[name] = url
+            self.host.prefs.save("sources", "all", self.host.prefs.sources)
+            self.name.clear()
+            self.url.clear()
+            self.render()
+            self.t.setCurrentCell(self.rows.index((name, url)), 0)
+        except ValueError as exc:
+            QMessageBox.warning(self, "地址无效", str(exc))
+
+    def remove(self):
+        if self.t.currentRow() < 0:
+            return
+        name, url = self.rows[self.t.currentRow()]
+        if name not in self.host.prefs.sources or url == self.host.index:
+            self.title.setText("内置源和正在使用的源不能移除。")
+            return
+        del self.host.prefs.sources[name]
+        self.host.prefs.save("sources", "all", self.host.prefs.sources)
+        self.render()
+
+    def use(self):
+        if self.t.currentRow() >= 0:
+            self.host.apply_source(self.rows[self.t.currentRow()][1])
+            self.render()
+
+    def test(self, all_sources):
+        if self.t.currentRow() < 0:
+            return
+        urls = [url for _, url in self.rows] if all_sources else [self.rows[self.t.currentRow()][1]]
+        try:
+            package = core.canonicalize_name(self.package.text().strip(), validate=True)
+        except ValueError:
+            self.title.setText("请输入有效的测试包名。")
+            return
+        if (
+            all_sources
+            and QMessageBox.question(
+                self,
+                "确认测速",
+                f"将向以下各源查询 {package}，请勿使用内部包名。\n" + "\n".join(urls),
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            != QMessageBox.Yes
+        ):
+            return
+        timeout = self.host.prefs.values["timeout"]
+
+        def ready(answer, entry):
+            for url, ms, status in answer:
+                self.results[url] = (ms, status)
+            self.render()
+            self.title.setText(f"测试包 {package}  ·  已检测 {len(answer)} 个源")
+
+        self.title.setText("测速已提交，进度与错误见任务中心")
+        self.host.tasks.submit(
+            "软件源测速",
+            lambda log, stop: sources.diagnose(urls, package, timeout, log, stop),
+            ready,
+            "sources",
+        )
