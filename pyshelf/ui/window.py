@@ -29,6 +29,7 @@ from pyshelf.services import core
 from pyshelf.ui.dialogs.packages import Manager, SourceDialog
 from pyshelf.ui.features import PAGES, FeatureControls, normalize
 from pyshelf.ui.jobs import PackageJobsMixin
+from pyshelf.ui.pages.editor import Editor
 from pyshelf.ui.pages.environments import Environments
 from pyshelf.ui.pages.graph import Graph
 from pyshelf.ui.pages.history import History
@@ -197,13 +198,6 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         self.source.clicked.connect(self.pick_source)
         bottom.addWidget(self.source)
         bottom.addWidget(logs)
-        self.bottom_rule = separator = QFrame()
-        separator.setObjectName("rule")
-        separator.setFixedSize(1, 14)
-        bottom.addWidget(separator)
-        self.author = label("作者: chengzhi", 12, MUTED)
-        self.author.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
-        bottom.addWidget(self.author)
         shell.addLayout(bottom)
         for cls in (Graph, Snapshots, Environments, Storage, History):
             self.stack.addWidget(cls(self))
@@ -214,6 +208,8 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         self.preferences = Settings(self)
         for page in (self.projects, self.repository, self.templates, self.tasks, self.preferences):
             self.stack.addWidget(page)
+        self.editor = Editor(self)
+        self.stack.addWidget(self.editor)
         from PySide6.QtGui import QShortcut
 
         self.find_shortcut = QShortcut("Ctrl+F", self, activated=self.search_library)
@@ -235,7 +231,7 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         self.version.setVisible(not small)
         for w, title, glyph in self.nav_buttons:
             w.setText("" if small else "  " + title)
-            w.setFixedHeight(34 if self.height() < 720 else 39)
+            w.setFixedHeight(32 if self.height() < 720 else 35 if self.height() < 780 else 39)
         for section, group in self.sections.items():
             group.setVisible(
                 not small and any(self.shown(f.key) for f in PAGES.values() if f.group == section)
@@ -508,6 +504,9 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
             return
         if self.job and self.kind in ("upgrade", "uninstall"):
             self.tell("变更尚未结束，请等待 pip 完成后关闭")
+            event.ignore()
+            return
+        if not self.editor.confirm():
             event.ignore()
             return
         if self.job:

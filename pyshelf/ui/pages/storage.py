@@ -113,7 +113,7 @@ class Storage(Page):
             progress.setFormat(f"{pct:.1f}%")
             progress.setAlignment(Qt.AlignCenter)
             progress.setStyleSheet(
-                "QProgressBar{background:#f1f5fd;margin:9px 12px 9px 0;border:none;border-radius:5px;color:#32496c;font-size:11px;}QProgressBar::chunk{background:#b4cef9;border-radius:5px;}"
+                "QProgressBar{background:#f1f5fd;margin:9px 12px 9px 0;border:none;border-radius:5px;color:#32496c;font-size:12px;}QProgressBar::chunk{background:#b4cef9;border-radius:5px;}"
             )
             self.t.setCellWidget(i, 3, progress)
         self.filter()

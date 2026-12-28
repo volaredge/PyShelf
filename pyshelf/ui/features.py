@@ -15,6 +15,7 @@ class Feature:
 FEATURES = (
     Feature("library", "依赖管理", "package-variant-closed", "工作区", 0),
     Feature("projects", "项目分析", "folder-search-outline", "工作区", 6),
+    Feature("editor", "依赖清单", "file-edit-outline", "工作区", 11),
     Feature("graph", "依赖图谱", "graph-outline", "工作区", 1),
     Feature("templates", "依赖模板", "bookmark-outline", "工作区", 8),
     Feature("environments", "虚拟环境", "layers-outline", "环境与部署", 3),
@@ -72,7 +73,7 @@ class FeatureControls:
         if not self.job and not self.background:
             return True
         return index in (9, 0, 1, 5) or bool(
-            self.job and self.kind == "updates" and index in (6, 7, 8)
+            self.job and self.kind == "updates" and index in (6, 7, 8, 11)
         )
 
     def apply_features(self, initial=False):
@@ -88,7 +89,6 @@ class FeatureControls:
         ):
             widget.setVisible(self.shown(key))
         self.top_rule.setVisible(self.shown("download") or self.shown("import"))
-        self.bottom_rule.setVisible(self.shown("source") or self.shown("logs"))
         if not self.enabled("logs"):
             self.log_dialog.hide()
         for widget, keys in self.feature_links:

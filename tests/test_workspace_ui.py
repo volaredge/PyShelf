@@ -140,11 +140,14 @@ def run():
         assert e.state == "已取消"
         dlg = Transfer(w, False, specs="pyshelf-parent")
         dlg.path.setText(tmp)
+        dlg.zipped.setChecked(True)
         dlg.background_download()
         w.navigate(0)
         wait(w)
         job = tasks.entries[0]
-        assert job.state == "完成" and (Path(job.folder) / "PyShelf.json").is_file(), job.logs
+        assert job.state == "完成" and Path(job.folder) == base, job.logs
+        [archive] = base.glob("*.zip")
+        assert (archive.with_suffix("") / "PyShelf.json").is_file()
         from pyshelf.services import repository
 
         known, _ = repository.ingest(repo, repo, {}, lambda *_: None, lambda: False)

@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SUITES = [
     ["-m", "unittest", "-v", "tests.test_parallel", "tests.test_pyshelf", "tests.test_offline"],
     ["-m", "unittest", "-v", "tests.test_workspace"],
+    ["-m", "unittest", "-v", "tests.test_release42"],
+    ["-m", "tests.test_editor_ui"],
     ["-m", "tests.test_menu"],
     ["-m", "tests.test_workspace_ui"],
     ["-m", "tests.test_manage"],

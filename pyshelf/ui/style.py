@@ -6,7 +6,7 @@ from PySide6.QtCore import QPointF, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPixmap, QPolygonF
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
 
-INK, MUTED, BLUE, GREEN, ORANGE = "#18263e", "#677991", "#325fea", "#008578", "#c3621a"
+INK, MUTED, BLUE, GREEN, ORANGE = "#18263e", "#4e627e", "#325fea", "#007468", "#a64e0d"
 PALETTE = [
     (BLUE, "#eaf0ff"),
     (GREEN, "#e0f6f1"),
@@ -49,6 +49,7 @@ def box(parent=None, vertical=False, pad=0, gap=0):
 
 
 def label(text, size=13, color=INK, bold=False):
+    size = max(13, size + 1 if size <= 13 else size)
     w = QLabel(text)
     w.setTextFormat(Qt.PlainText)
     w.setStyleSheet(f"color:{color}; font-size:{size}px; font-weight:{'600' if bold else '400'};")
@@ -105,12 +106,12 @@ class Stat(QPushButton):
 
 
 CSS = """
-QWidget { font-family:'Microsoft YaHei UI','Segoe UI'; color:#1a2d47; font-size:13px; }
+QWidget { color:#142640; font-size:14px; }
 QMainWindow, #canvas { background:#f4f7fc; }
 QLabel { background:transparent; border:none; }
 #top { background:white; border-bottom:1px solid #dee5f0; }
 #rail { background:white; border-right:1px solid #dee5f0; }
-#nav { text-align:left; padding:0 10px; border:0; border-radius:8px; min-height:30px; color:#526680; }
+#nav { text-align:left; padding:0 10px; border:0; border-radius:8px; min-height:30px; color:#344c6b; }
 #nav:hover { background:#f1f5ff; color:#2351ce; }
 #nav:checked { background:#e9f0ff; color:#234fda; font-weight:600; }
 #nav:disabled { color:#94a4be; }
@@ -131,7 +132,7 @@ QPushButton:disabled { color:#91a0b5; background:#f3f6fa; border-color:#e5eaf3; 
 #primary:disabled, #soft:disabled { color:#93a3ba; background:#edf2fa; border-color:#edf2fa; }
 #soft { color:#325fea; background:#ecf2ff; border-color:#ecf2ff; }
 #soft:hover { background:#e1eaff; }
-#flat { background:transparent; border:none; padding:0 5px; color:#526881; min-height:26px; }
+#flat { background:transparent; border:none; padding:0 5px; color:#344c6b; min-height:26px; }
 #flat:hover { color:#325fea; background:#e7eefa; }
 #flat:disabled { color:#9aa8bc; }
 QListWidget {background:white;border:none;outline:none;}
@@ -142,7 +143,7 @@ QCheckBox { spacing:7px; }
 QListWidget::indicator { width:16px; height:16px; }
 #link { text-align:left; padding:0 7px; background:#f6f8fc; border:0; color:#2a4b77; min-height:29px; }
 #link:hover { color:#325fea; background:#e9f0ff; }
-#link:disabled { color:#c3621a; }
+#link:disabled { color:#a64e0d; }
 QComboBox { padding-left:10px; }
 QComboBox::drop-down { border:none; width:26px; }
 QComboBox QAbstractItemView { background:white; selection-background-color:#eaf0ff; selection-color:#2149c6; padding:4px; }
@@ -152,7 +153,7 @@ QTableWidget::item { border:0; border-bottom:1px solid #eff2f8; padding:0 5px; }
 QTableWidget::item:hover { background:#f3f7ff; }
 QTableWidget::item:selected { background:#eaf1ff; color:#2049c8; }
 QHeaderView { background:#f7f9fd; border:none; }
-QHeaderView::section { background:#f7f9fd; color:#63758c; border:0; padding:8px 4px; font-size:12px; }
+QHeaderView::section { background:#f7f9fd; color:#384f6d; border:0; padding:8px 4px; font-size:13px; font-weight:600; }
 QScrollArea, QScrollArea > QWidget > QWidget { background:white; border:none; }
 QScrollBar:vertical { background:transparent; width:9px; margin:0; }
 QScrollBar::handle:vertical { background:#cbd6e6; min-height:28px; border-radius:4px; }

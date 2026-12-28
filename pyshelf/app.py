@@ -9,7 +9,7 @@ from PySide6.QtCore import (
     Qt,
     QTimer,
 )
-from PySide6.QtGui import QColor, QIcon, QPalette
+from PySide6.QtGui import QColor, QFont, QIcon, QPalette
 from PySide6.QtWidgets import (
     QApplication,
 )
@@ -29,6 +29,13 @@ def make_app():
         ctypes.windll.kernel32.SetDllDirectoryW(None)
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+    font = app.font()
+    if os.name == "nt":
+        font.setFamilies(["Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI"])
+        # Let Windows align glyphs to physical pixels at the current screen DPI.
+        font.setHintingPreference(QFont.PreferFullHinting)
+        font.setStyleStrategy(QFont.PreferAntialias | QFont.PreferQuality)
+    font.setPixelSize(14)
     palette = app.palette()
     for role, color in [
         (QPalette.Window, "#f4f7fc"),
@@ -39,11 +46,12 @@ def make_app():
         (QPalette.ButtonText, INK),
         (QPalette.Highlight, BLUE),
         (QPalette.HighlightedText, "white"),
-        (QPalette.PlaceholderText, "#8998ac"),
+        (QPalette.PlaceholderText, "#61748c"),
     ]:
         palette.setColor(role, QColor(color))
     app.setPalette(palette)
     app.setStyleSheet(CSS)
+    app.setFont(font)
     app.setWindowIcon(QIcon(logo()))
     return app
 
@@ -70,7 +78,7 @@ def run():
             expected = len(window.packages)
             if expected and "pip" in window.packages:
                 window.capture("自检")
-                for idx in (1, 2, 3, 5, 6, 7, 8, 9, 10, 0):
+                for idx in (1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 0):
                     window.navigate(idx)
                     if idx == 10:
                         window.preferences.tabs.setCurrentWidget(window.preferences.menu)

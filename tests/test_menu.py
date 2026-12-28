@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt
-from PySide6.QtWidgets import QPushButton
+from PySide6.QtWidgets import QLabel, QPushButton
 
 from pyshelf.app import make_app
 from pyshelf.ui.features import PAGES, normalize
@@ -26,6 +26,11 @@ def run():
 
         w, m = start()
         assert w.features == normalize() and not m.apply.isEnabled()
+        assert not any(
+            "作者" in widget.text() for widget in w.findChildren(QLabel) if widget.isVisible()
+        )
+        assert w.table.fontInfo().pixelSize() >= 14
+        assert w.status.fontInfo().pixelSize() >= 13
         w.settings_button.click()
         w.preferences.tabs.setCurrentWidget(m)
         assert not m.controls["settings"]["enabled"].isEnabled()
@@ -53,7 +58,7 @@ def run():
         assert w.task_button.isHidden() and w.source.isHidden() and w.log_button.isHidden()
         assert not w.preferences.tabs.isTabVisible(1)
         assert not w.repository.online.isEnabled()
-        assert not w.top_rule.isHidden() and w.bottom_rule.isHidden()
+        assert not w.top_rule.isHidden()
         w.search_library()
         assert w.stack.currentIndex() == 0
         assert w.navigate(6)

@@ -1,7 +1,7 @@
 """Interactive one-hop dependency graph with movable nodes."""
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -44,7 +44,7 @@ class Node(QGraphicsObject):
         p.setPen(Qt.NoPen)
         p.setBrush(QColor("white" if focus else clr))
         p.drawEllipse(QPointF(-81, -9), 4, 4)
-        f = QFont("Microsoft YaHei UI")
+        f = p.font()
         f.setPixelSize(14)
         f.setBold(True)
         p.setFont(f)
@@ -54,7 +54,7 @@ class Node(QGraphicsObject):
             Qt.AlignVCenter,
             p.fontMetrics().elidedText(self.title, Qt.ElideRight, 154),
         )
-        f.setPixelSize(12)
+        f.setPixelSize(13)
         f.setBold(False)
         p.setFont(f)
         p.setPen(QColor("#dce7ff" if focus else clr))

@@ -61,10 +61,13 @@ def run():
         dl.path.setText(str(root / "output"))
         dl.specs.setPlainText("pyshelf-parent==1.0")
         preview(dl, "download")
+        dl.zipped.setChecked(True)
         dl.action.click()
         wait(dl)
         print(dl.state.text())
         assert (Path(dl.folder) / "PyShelf.json").is_file(), dl.log.toPlainText()
+        archive = Path(dl.folder + ".zip")
+        assert archive.is_file()
         dl.close()
         import json
 
@@ -90,11 +93,40 @@ def run():
         imp = Transfer(host, True)
         show(imp)
         imp.path.setText(dl.folder)
+        (Path(dl.folder) / MANIFEST).unlink()
+        reqfile = root / "requirements.txt"
+        reqfile.write_text("pyshelf-parent==1.0", encoding="utf-8")
+
+        def select_original():
+            msg = QApplication.activeModalWidget()
+            next(btn for btn in msg.buttons() if btn.text() == "读取原清单").click()
+
+        with patch(
+            "pyshelf.ui.dialogs.transfer.QFileDialog.getOpenFileName",
+            return_value=(str(reqfile), ""),
+        ):
+            QTimer.singleShot(100, select_original)
+            imp.rebuild.click()
+            wait(imp)
+        assert imp.ready and not imp.modified and "已补建" in imp.state.text(), (
+            imp.log.toPlainText()
+        )
+        assert json.loads((Path(dl.folder) / MANIFEST).read_text(encoding="utf8"))["requests"] == [
+            "pyshelf-parent==1.0"
+        ]
+        imp.invalidate()
         imp.action.click()
         wait(imp)
         assert imp.ready, imp.log.toPlainText()
         preview(imp, "import")
         print(imp.changes)
+        imp.path.setText(str(archive))
+        assert not imp.ready
+        imp.action.click()
+        wait(imp)
+        assert imp.ready and not imp.modified, imp.log.toPlainText()
+        temp = Path(imp.ready[0])
+        assert (temp / MANIFEST).is_file() and temp != Path(dl.folder)
 
         def respond(role):
             msg = QApplication.activeModalWidget()
@@ -113,6 +145,7 @@ def run():
         print(imp.result_text)
         assert imp.modified and "完成  ·" in imp.result_text, imp.log.toPlainText()
         imp.close()
+        assert not temp.exists() and archive.is_file()
         host.scan()
         wait(host)
         assert host.packages["pyshelf-parent"]["version"] == "1.0"

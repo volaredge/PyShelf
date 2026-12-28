@@ -25,7 +25,7 @@ class Settings(Page):
         super().__init__(host, "设置中心", "管理本机的常规设置、软件源、版本锁定与菜单入口。")
         self.tabs = QTabWidget()
         self.tabs.setStyleSheet(
-            "QTabWidget::pane{border:0;} QTabBar::tab{padding:10px 22px;background:#edf1f9;color:#596f90;} QTabBar::tab:selected{background:white;color:#2555d6;font-weight:600;}"
+            "QTabWidget::pane{border:0;} QTabBar::tab{padding:10px 22px;background:#edf1f9;color:#3e5573;} QTabBar::tab:selected{background:white;color:#2555d6;font-weight:600;}"
         )
         self.v.addWidget(self.tabs, 1)
         basic = QWidget()

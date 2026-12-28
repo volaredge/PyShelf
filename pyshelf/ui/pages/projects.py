@@ -28,6 +28,7 @@ def write_specs(owner, text):
 
 
 ACTIONS = {
+    "editor": "editor",
     "template": "templates",
     "repository": "repository",
     "install": "library",
@@ -43,6 +44,9 @@ def send(page, op, text):
         specs = "\n".join(offline.requirements(text))
         if op == "export":
             write_specs(page, specs)
+        elif op == "editor":
+            if h.navigate(11):
+                h.editor.replace(text)
         elif op == "template":
             if h.navigate(8):
                 h.templates.draft(specs)
@@ -61,6 +65,7 @@ def send(page, op, text):
 
 def links(page, layout, template=False):
     for op, text, glyph in [
+        ("editor", "编辑清单", "file-edit-outline"),
         ("export", "导出清单", "tray-arrow-down"),
         ("template", "存为模板", "bookmark-outline"),
         ("repository", "从仓库获取", "archive-outline"),
@@ -74,7 +79,11 @@ def links(page, layout, template=False):
             text,
             glyph,
             lambda key=op: send(page, key, page.specs_text()),
-            "primary" if op == "install" else "flat" if op in ("export", "template") else "",
+            "primary"
+            if op == "install"
+            else "flat"
+            if op in ("export", "template", "editor")
+            else "",
         )
         if op in ACTIONS:
             page.host.bind_feature(link, ACTIONS[op])
