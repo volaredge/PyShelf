@@ -149,6 +149,9 @@ class Tasks(Page):
                 entry.group and any(e.group == entry.group for e in running)
             ):
                 continue
+            if not all(self.host.enabled(k) for k in entry.requires):
+                self.finish(entry, "已取消", "当前模式不允许此任务")
+                continue
             entry.state = "运行中"
             entry.started = monotonic()
             worker = entry.worker = Worker(self, entry)
@@ -187,6 +190,8 @@ class Tasks(Page):
             entry.log(note)
         if entry.work:
             self.host.store.record(entry.exe, entry.name, state, "\n".join(entry.logs[-5:]))
+            if self.host.stack.currentWidget() is self.host.dashboard:
+                self.host.dashboard.load_history()
             self.host.tell(f"{entry.name} · {state}  " + (note or "")[:90])
             if state == "完成":
                 entry.work = entry.done = None

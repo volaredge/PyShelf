@@ -78,7 +78,15 @@ def run():
             expected = len(window.packages)
             if expected and "pip" in window.packages:
                 window.capture("自检")
-                for idx in (1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 0):
+                from pyshelf.ui.features import DIAGNOSTICS, HOME
+
+                if (
+                    window.stack.currentIndex() != HOME
+                    or int(window.dashboard.stats["library"].value.text()) != expected
+                ):
+                    app.exit(6)
+                    return
+                for idx in (HOME, DIAGNOSTICS, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 0):
                     window.navigate(idx)
                     if idx == 10:
                         window.preferences.tabs.setCurrentWidget(window.preferences.menu)

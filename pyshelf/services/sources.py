@@ -1,4 +1,4 @@
-"""Explicit, certificate-verified index probes. No redirects or installed package inventory."""
+"""Explicit HTTP and HTTPS index probes. No redirects or installed package inventory."""
 
 import socket
 import ssl
@@ -18,6 +18,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def probe(url, package, timeout):
+    core.require_online()
     target = (
         core.validate_index(url).rstrip("/") + "/" + canonicalize_name(package, validate=True) + "/"
     )

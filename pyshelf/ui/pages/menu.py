@@ -4,9 +4,9 @@ import sqlite3
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter
-from PySide6.QtWidgets import QAbstractItemView, QCheckBox, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QCheckBox, QComboBox, QWidget
 
-from pyshelf.ui.features import FEATURES, normalize
+from pyshelf.ui.features import FEATURES, GROUPS, normalize
 from pyshelf.ui.style import BLUE, GREEN, MUTED, ORANGE, box, icon, label
 from pyshelf.ui.widgets import action, card, put, table
 
@@ -62,6 +62,21 @@ class MenuSettings(QWidget):
         )
         hint.setWordWrap(True)
         body.addWidget(hint)
+        group_bar = box(gap=8)
+        group_bar.addWidget(label("批量设置", 13, MUTED))
+        self.group = QComboBox()
+        self.group.addItems(GROUPS)
+        self.group.setFixedWidth(152)
+        group_bar.addWidget(self.group)
+        for text, field, state in [
+            ("显示整组", "visible", True),
+            ("隐藏整组", "visible", False),
+            ("启用整组", "enabled", True),
+            ("停用整组", "enabled", False),
+        ]:
+            action(group_bar, text, None, lambda f=field, s=state: self.change_group(f, s), "flat")
+        group_bar.addStretch()
+        body.addLayout(group_bar)
         self.table = t = table(
             ["功能", "位置", "显示", "启用", "保存后状态"], [0, 168, 104, 104, 162]
         )
@@ -109,6 +124,18 @@ class MenuSettings(QWidget):
                 switch.setChecked(items[key][field])
                 switch.blockSignals(False)
         self.changed()
+
+    def change_group(self, field, state):
+        group = self.group.currentText()
+        for i, f in enumerate(FEATURES):
+            if f.group == group:
+                control = self.controls[f.key][field]
+                control.blockSignals(True)
+                control.setChecked(state)
+                control.blockSignals(False)
+        self.changed()
+        first = next(i for i, f in enumerate(FEATURES) if f.group == group)
+        self.table.scrollToItem(self.table.item(first, 0), QAbstractItemView.PositionAtTop)
 
     def all_on(self, field):
         for switches in self.controls.values():

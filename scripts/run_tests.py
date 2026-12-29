@@ -8,10 +8,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = [
     ["-m", "unittest", "-v", "tests.test_parallel", "tests.test_pyshelf", "tests.test_offline"],
-    ["-m", "unittest", "-v", "tests.test_workspace"],
+    ["-m", "unittest", "-v", "tests.test_workspace", "tests.test_http_sources"],
     ["-m", "unittest", "-v", "tests.test_release42"],
+    ["-m", "tests.test_workbench"],
+    ["-m", "tests.test_release44"],
     ["-m", "tests.test_editor_ui"],
     ["-m", "tests.test_menu"],
+    ["-m", "tests.test_dashboard"],
     ["-m", "tests.test_workspace_ui"],
     ["-m", "tests.test_manage"],
     ["-m", "tests.test_transfer_ui"],

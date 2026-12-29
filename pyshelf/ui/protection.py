@@ -11,13 +11,14 @@ from pyshelf.ui.widgets import Task, action
 class Protection:
     def allowed(self, p):
         return bool(
-            p["latest"]
+            not core.offline_only
+            and p["latest"]
             and not p["source"]
             and not policy.violation(self.locks, p["key"], p["latest"])
         )
 
     def edit_rule(self):
-        if self.job or self.background or not self.current:
+        if not self.permit("rules") or self.job or self.background or not self.current:
             return
         p = self.packages[self.current]
         key = p["key"]

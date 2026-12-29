@@ -7,7 +7,6 @@ from pathlib import Path
 
 from PySide6.QtCore import QIODevice, QSaveFile, QSettings, Qt, QTimer
 from PySide6.QtWidgets import (
-    QButtonGroup,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -27,8 +26,9 @@ from pyshelf.data import workspace
 from pyshelf.data.preferences import Preferences
 from pyshelf.services import core
 from pyshelf.ui.dialogs.packages import Manager, SourceDialog
-from pyshelf.ui.features import PAGES, FeatureControls, normalize
+from pyshelf.ui.features import DIAGNOSTICS, PAGES, FeatureControls, normalize
 from pyshelf.ui.jobs import PackageJobsMixin
+from pyshelf.ui.pages.dashboard import Dashboard, Diagnostics
 from pyshelf.ui.pages.editor import Editor
 from pyshelf.ui.pages.environments import Environments
 from pyshelf.ui.pages.graph import Graph
@@ -40,7 +40,9 @@ from pyshelf.ui.pages.settings import Settings
 from pyshelf.ui.pages.snapshots import Snapshots
 from pyshelf.ui.pages.storage import Storage
 from pyshelf.ui.pages.tasks import Tasks
+from pyshelf.ui.pages.workbench import Workbench
 from pyshelf.ui.protection import Protection
+from pyshelf.ui.sidebar import Sidebar
 from pyshelf.ui.style import BLUE, INK, MUTED, box, button, icon, label, logo
 
 
@@ -57,6 +59,7 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
             else None
         )
         self.prefs = Preferences(self.settings, self.store)
+        core.offline_only = self.settings.value("offlineOnly", False, type=bool)
         self.feature_links = []
         try:
             self.features = normalize(self.prefs.read("menu", "features"))
@@ -111,6 +114,12 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         self.local.clicked.connect(lambda: self.transfer(True))
         row.addWidget(self.download)
         row.addWidget(self.local)
+        self.offline_badge = button(
+            "完全离线", "shield-lock-outline", "soft", "当前仅允许本地操作，点击查看网络设置"
+        )
+        self.offline_badge.clicked.connect(self.show_network_policy)
+        self.offline_badge.setVisible(core.offline_only)
+        row.addWidget(self.offline_badge)
         row.addStretch()
 
         self.env = QComboBox()
@@ -136,34 +145,9 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         root.addWidget(top)
         center = box()
         root.addLayout(center, 1)
-        rail = QFrame()
-        rail.setObjectName("rail")
-        rail.setFixedWidth(156)
-        self.rail = rail
-        center.addWidget(rail)
-        nav = box(rail, True, (10, 11, 10, 10), 3)
-        self.nav = QButtonGroup(self)
-        self.nav_buttons = []
-        self.sections = {}
-        for i, feature in PAGES.items():
-            title, glyph, section = feature.title, feature.icon, feature.group
-            if section not in self.sections:
-                group = label("   " + section, 12, MUTED, True)
-                group.setContentsMargins(0, 6, 0, 0)
-                self.sections[section] = group
-                nav.addWidget(group)
-            item = button("  " + title, glyph, "nav")
-            item.setToolTip(title)
-            item.setCheckable(True)
-            item.setFixedHeight(36)
-            self.nav.addButton(item, i)
-            self.nav_buttons.append((item, title, glyph))
-            nav.addWidget(item)
-        nav.addStretch()
-        self.version = label(f"  PyShelf    {__version__}", 12, MUTED, True)
-        nav.addWidget(self.version)
-        self.nav.button(0).setChecked(True)
-        self.nav.idClicked.connect(self.navigate)
+        self.rail = Sidebar(self)
+        self.nav = self.rail.pages
+        center.addWidget(self.rail)
         shell = box(vertical=True, pad=(18, 16, 18, 6), gap=6)
         center.addLayout(shell, 1)
         self.stack = QStackedWidget()
@@ -190,7 +174,7 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         bottom.addWidget(self.status, 1)
         bottom.addWidget(self.stop)
         self.source = button(
-            "软件源  ·  " + self.source_name(),
+            "软件源  ·  " + self.source_label(),
             "server-network",
             "flat",
             "选择在线安装和下载使用的 pip 软件源",
@@ -210,6 +194,12 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
             self.stack.addWidget(page)
         self.editor = Editor(self)
         self.stack.addWidget(self.editor)
+        self.workbench = Workbench(self)
+        self.stack.addWidget(self.workbench)
+        self.dashboard = Dashboard(self)
+        self.stack.addWidget(self.dashboard)
+        self.diagnostics = Diagnostics(self)
+        self.stack.addWidget(self.diagnostics)
         from PySide6.QtGui import QShortcut
 
         self.find_shortcut = QShortcut("Ctrl+F", self, activated=self.search_library)
@@ -217,6 +207,9 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         self.apply_features(initial=True)
         self.fill()
         self.paths = paths
+        from pyshelf.ui.drops import FileDrops
+
+        self.drops = FileDrops(self)
         QTimer.singleShot(0, self.load_paths)
 
     def resizeEvent(self, event):
@@ -226,16 +219,7 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         self.layout_rail()
 
     def layout_rail(self):
-        small = self.width() < 1160 or self.prefs.values["compact"]
-        self.rail.setFixedWidth(62 if small else 156)
-        self.version.setVisible(not small)
-        for w, title, glyph in self.nav_buttons:
-            w.setText("" if small else "  " + title)
-            w.setFixedHeight(32 if self.height() < 720 else 35 if self.height() < 780 else 39)
-        for section, group in self.sections.items():
-            group.setVisible(
-                not small and any(self.shown(f.key) for f in PAGES.values() if f.group == section)
-            )
+        self.rail.arrange()
         for i, width in enumerate([88, 88, 80] if self.width() < 1160 else [106, 106, 92], 1):
             self.table.setColumnWidth(i, width)
 
@@ -249,6 +233,9 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
             return False
         self.nav.button(index).setChecked(True)
         self.stack.setCurrentIndex(index)
+        self.rail.select(index)
+        if index == DIAGNOSTICS:
+            self.diagnostics.category.setCurrentIndex(0)
         if index:
             self.stack.currentWidget().refresh()
         elif self.current in self.packages:
@@ -257,6 +244,8 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
 
     def record(self, action, status, detail):
         self.store.record(self.env.currentData(), action, status, detail)
+        if self.stack.currentWidget() is self.dashboard:
+            self.dashboard.load_history()
 
     def capture(self, title):
         if not self.data:
@@ -316,6 +305,10 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
             self, "选择可信环境中的 python.exe", "", "Python (python.exe python3.exe)"
         )
         if path:
+            self.use_interpreter(path)
+
+    def use_interpreter(self, path):
+        if path:
             path = os.path.normpath(path)
             self.store.register(path)
             if path == self.env.currentData():
@@ -326,8 +319,58 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
     def source_name(self):
         return next(
             (k for k, v in (core.INDEXES | self.prefs.sources).items() if self.index == v),
-            "自定义 HTTPS 源",
+            core.CUSTOM_INDEX,
         )
+
+    def source_label(self):
+        if core.offline_only:
+            return "已停用"
+        name = self.source_name()
+        if name == core.CUSTOM_INDEX:
+            name = "自定义源"
+        return name + ("（HTTP 明文）" if core.http_host(self.index) else "")
+
+    def show_rules(self):
+        if self.permit("rules") and self.shown("rules") and self.navigate(10):
+            self.preferences.tabs.setCurrentWidget(self.preferences.rules)
+
+    def show_network_policy(self):
+        if self.navigate(10):
+            self.preferences.tabs.setCurrentWidget(self.preferences.security)
+
+    def set_offline(self, enabled):
+        if enabled == core.offline_only:
+            return True
+        if (
+            self.job
+            or self.background
+            or getattr(self, "transfer_dialog", None)
+            or any(
+                e.worker and {"download", "source", "online"}.intersection(e.requires)
+                for e in self.tasks.active()
+            )
+        ):
+            self.tell("请先在任务中心取消或等待正在运行的联网任务结束，再切换模式。")
+            return False
+        self.settings.setValue("offlineOnly", enabled)
+        self.settings.sync()
+        if self.settings.status() != QSettings.NoError:
+            self.settings.setValue("offlineOnly", core.offline_only)
+            self.tell("无法保存网络设置，运行模式保持不变。请检查配置目录的写入权限。")
+            return False
+        core.offline_only = enabled
+        self.offline_badge.setVisible(enabled)
+        self.checked = self.partial = False
+        for item in self.packages.values():
+            item["latest"] = ""
+        if self.data:
+            self.data["index"] = "" if enabled else self.index
+        self.apply_features()
+        self.source.setText("软件源  ·  " + self.source_label())
+        self.fill(self.current)
+        self.preferences.network.render()
+        self.tell("已启用完全离线模式" if enabled else "已恢复常规模式，请按需检查更新")
+        return True
 
     def pick_source(self):
         if not self.permit("source"):
@@ -343,9 +386,25 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         if self.job or self.background:
             return
         if self.index != url:
-            self.index = core.validate_index(url)
+            url = core.validate_index(url)
+            host = core.http_host(url)
+            if (
+                host
+                and QMessageBox.warning(
+                    self,
+                    "使用 HTTP 软件源",
+                    "HTTP 不加密，包名和安装文件可能被截获或篡改。\n\n"
+                    f"使用此源期间，PyShelf 将为 pip 临时信任 {host}，不会修改 pip.ini。\n"
+                    "请仅在可信内网继续。确认使用此源吗？",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                != QMessageBox.Yes
+            ):
+                return
+            self.index = url
             self.settings.setValue("index", self.index)
-            self.source.setText("软件源  ·  " + self.source_name())
+            self.source.setText("软件源  ·  " + self.source_label())
             if self.data:
                 self.data["index"] = self.index
             for p in self.packages.values():
@@ -353,12 +412,12 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
             self.checked = self.partial = False
             self.fill(self.current)
             self.sync()
-            self.tell("已切换至 " + self.source_name() + "，请重新检查更新")
+            self.tell("已切换至 " + self.source_label() + "，请重新检查更新")
         if hasattr(self, "preferences"):
             self.preferences.network.render()
 
     def manage(self, batch=False, initial=""):
-        if not self.permit("library"):
+        if not self.permit("online") or not self.permit("library"):
             return
         if self.job or self.background or "pip" not in self.packages:
             return
@@ -462,13 +521,18 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         self.stack.widget(0).setEnabled(self.enabled("library"))
         self.refresh.setEnabled(not busy and self.env.currentIndex() >= 0)
         self.export.setEnabled(not busy and bool(self.packages))
-        self.check.setEnabled(not busy and "pip" in self.packages)
+        self.check.setEnabled(not core.offline_only and not busy and "pip" in self.packages)
         for w, key in [
             (self.download, "download"),
             (self.local, "import"),
             (self.install, "library"),
         ]:
-            w.setEnabled(self.enabled(key) and not busy and "pip" in self.packages)
+            w.setEnabled(
+                self.enabled(key)
+                and not busy
+                and "pip" in self.packages
+                and (w is not self.install or not core.offline_only)
+            )
         available = sum(1 for p in self.packages.values() if self.allowed(p))
         self.batch.setEnabled(not busy and bool(available) and "pip" in self.packages)
         self.batch.setToolTip(
@@ -479,6 +543,9 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         )
         self.busy.setVisible(busy)
         self.stop.setVisible(self.job is not None and self.kind == "updates")
+        self.rail.sync()
+        if self.stack.currentWidget() in (self.dashboard, self.diagnostics):
+            self.stack.currentWidget().refresh()
         self.draw_details()
 
     def closeEvent(self, event):

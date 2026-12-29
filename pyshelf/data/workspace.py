@@ -126,9 +126,14 @@ class Store:
         except sqlite3.Error as exc:
             self.error = str(exc)
 
+    def recent(self, limit=4):
+        return self.db.execute(
+            "SELECT id,stamp,action,status,exe FROM history ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+
     def history(self, term="", exe=""):
         return self.db.execute(
-            """SELECT stamp,action,status,exe,detail FROM history
+            """SELECT id,stamp,action,status,exe,detail FROM history
              WHERE (instr(lower(action||status||exe||detail),lower(?))>0)
              AND (?='' OR exe=?) ORDER BY id DESC LIMIT 1000""",
             (term, exe, exe),

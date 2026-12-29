@@ -16,6 +16,9 @@ class Repository(Page):
         )
         action(self.heading, "选择仓库", "folder-open-outline", self.choose)
         action(self.heading, "导入目录", "folder-plus-outline", self.ingest, "primary")
+        self.project_path = ""
+        self.project_key = ""
+        self.drafts = {}
         self.path = QLineEdit()
         self.path.setReadOnly(True)
         self.path.setPlaceholderText("先选择本地或共享目录，再导入已有 wheel 文件")
@@ -66,8 +69,16 @@ class Repository(Page):
         self.rows = []
         self.temp = []
 
+    def use_project(self, key, folder):
+        if key != self.project_key:
+            self.drafts[self.project_key] = self.specs.toPlainText()
+            self.specs.setPlainText(self.drafts.get(key, ""))
+            self.project_key = key
+        self.project_path = folder
+        self.online.setChecked(False)
+
     def refresh(self):
-        current = self.host.prefs.values["repository"]
+        current = self.project_path or self.host.prefs.values["repository"]
         if current != self.path.text():
             self.path.setText(current)
             self.render([])
@@ -77,6 +88,7 @@ class Repository(Page):
     def choose(self):
         folder = QFileDialog.getExistingDirectory(self, "选择仓库目录", self.path.text())
         if folder:
+            self.project_path = ""
             self.host.prefs.values["repository"] = folder
             self.host.settings.setValue("repository", folder)
             self.refresh()
@@ -85,16 +97,17 @@ class Repository(Page):
         if self.path.text():
             QDesktopServices.openUrl(QUrl.fromLocalFile(self.path.text()))
 
-    def ingest(self):
+    def ingest(self, src=None):
         dest = self.path.text()
         if not dest:
             self.choose()
             dest = self.path.text()
         if not dest:
             return
-        src = QFileDialog.getExistingDirectory(
-            self, "选择可信 wheel 来源目录（递归读取，可选仓库自身）", dest
-        )
+        if src is None:
+            src = QFileDialog.getExistingDirectory(
+                self, "选择可信 wheel 来源目录（递归读取，可选仓库自身）", dest
+            )
         if not src:
             return
         known = self.host.prefs.catalog(dest)

@@ -69,9 +69,12 @@ class SourceDialog(QDialog):
         v.addWidget(label("软件源", 17, INK, True))
         self.sources = QComboBox()
         self.indexes = core.INDEXES | host.prefs.sources
-        self.sources.addItems([*self.indexes, "自定义 HTTPS 源"])
+        self.sources.addItems([*self.indexes, core.CUSTOM_INDEX])
         self.address = QLineEdit()
-        self.address.setPlaceholderText("https://packages.example.com/simple")
+        self.address.setPlaceholderText(
+            "HTTP 或 HTTPS，例如 http://nexus:8081/repository/pypi-group/simple/"
+        )
+        self.address.textChanged.connect(self.update_note)
         self.note = label("", 12, MUTED)
         self.note.setWordWrap(True)
         self.custom = host.index if host.index not in core.INDEXES.values() else ""
@@ -101,8 +104,15 @@ class SourceDialog(QDialog):
             if fixed
             else self.custom
         )
+        self.update_note()
+
+    def update_note(self, *_):
+        insecure = self.address.text().strip().lower().startswith("http://")
+        self.note.setStyleSheet("color:" + (ORANGE if insecure else MUTED))
         self.note.setText(
-            "用于检查更新、安装、升级和下载离线包。选择指定源后仅在 PyShelf 内使用该源，忽略其他 pip 配置。含凭据或私有证书的源请使用 pip 默认配置。离线导入不使用软件源。"
+            "HTTP 明文传输，包名和安装文件可能被截获或篡改。仅在可信内网使用，切勿在地址中填写凭据。"
+            if insecure
+            else "支持 HTTP 和 HTTPS，推荐 HTTPS。指定源只对 PyShelf 生效。需要认证或私有证书时请选「pip 默认」。离线导入不使用软件源。"
         )
 
     def save(self):
@@ -196,7 +206,7 @@ class Manager(QDialog):
             v.addWidget(self.edit)
         hint = label(
             "软件源  ·  "
-            + host.source_name()
+            + host.source_label()
             + "    根据可用 wheel 预览版本变更和潜在冲突，确认后再安装。",
             12,
             MUTED,
@@ -268,6 +278,8 @@ class Manager(QDialog):
             self.state.setText("安装预览")
 
     def begin(self):
+        if not self.host.permit("online"):
+            return
         if self.proc:
             return
         if self.modified:

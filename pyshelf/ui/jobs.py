@@ -106,6 +106,8 @@ class PackageJobsMixin:
             self.start("upgrade", item)
 
     def start(self, kind, item=None):
+        if kind in ("upgrade", "updates") and not self.permit("online"):
+            return
         if kind != "scan" and not self.permit("library"):
             return
         if self.job or self.background:
@@ -235,7 +237,7 @@ class PackageJobsMixin:
                 )
             if kind == "scan":
                 self.data = core.parse_scan(out)
-                self.data["index"] = self.index
+                self.data["index"] = "" if core.offline_only else self.index
                 self.data["options"] = self.prefs.options()
                 self.packages = self.data["packages"]
                 path = self.env.currentData()
@@ -336,5 +338,11 @@ class PackageJobsMixin:
                 return
         self.sync()
 
-        if kind == "scan" and self.stack.currentIndex():
+        if (
+            kind == "scan"
+            and self.stack.currentIndex()
+            and self.stack.currentWidget() not in (self.dashboard, self.diagnostics)
+        ):
             self.stack.currentWidget().refresh()
+        if kind == "scan":
+            self.workbench.after_scan()

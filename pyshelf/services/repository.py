@@ -55,12 +55,15 @@ def catalog(folder, known, log, stop):
 
 
 def ingest(src, folder, known, log, stop):
-    root, dest = Path(src).resolve(), Path(folder).resolve()
-    if not root.is_dir() or not dest.is_dir():
+    dest = Path(folder).resolve()
+    selected = isinstance(src, (tuple, list))
+    root = None if selected else Path(src).resolve()
+    if not dest.is_dir() or (root is not None and not root.is_dir()):
         raise ValueError("请选择可访问的源目录和仓库。")
     results = {}
     skipped = 0
-    for path, dirs, files in os.walk(root):
+    batches = ((Path(f).parent, [], [Path(f).name]) for f in src) if selected else os.walk(root)
+    for path, dirs, files in batches:
         p = Path(path)
         dirs[:] = [
             d

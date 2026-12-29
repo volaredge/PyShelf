@@ -38,7 +38,7 @@ class History(Page):
         )
         self.t.setRowCount(0)
         self.t.setRowCount(len(self.rows))
-        for i, (time, name, status, exe, msg) in enumerate(self.rows):
+        for i, (_, time, name, status, exe, msg) in enumerate(self.rows):
             for j, text in enumerate((time, name, status, msg.replace("\n", "  "))):
                 put(
                     self.t,
@@ -54,5 +54,5 @@ class History(Page):
 
     def show_detail(self, row, *_):
         if 0 <= row < len(self.rows):
-            time, name, status, exe, msg = self.rows[row]
+            _, time, name, status, exe, msg = self.rows[row]
             self.detail.setPlainText(f"{time}    {name}    {status}\n{exe}\n{msg}")

@@ -86,7 +86,7 @@ def links(page, layout, template=False):
             else "",
         )
         if op in ACTIONS:
-            page.host.bind_feature(link, ACTIONS[op])
+            page.host.bind_feature(link, ACTIONS[op], *(("online",) if op == "install" else ()))
 
 
 class Projects(Page):
@@ -134,8 +134,13 @@ class Projects(Page):
 
     def scan(self):
         root = self.root.text().strip()
-        if not root or not Path(root).is_dir() or not self.host.data:
-            self.count.setText("请选择有效项目目录和 Python 环境")
+        path = Path(root)
+        if (
+            not root
+            or not (path.is_dir() or (path.is_file() and path.suffix.lower() in (".py", ".pyw")))
+            or not self.host.data
+        ):
+            self.count.setText("请选择有效项目目录或 Python 文件，并选择环境")
             return
         data = self.host.data
         self.count.setText(self.host.tasks.submission_note("分析任务"))

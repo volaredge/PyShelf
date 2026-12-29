@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from pyshelf.app import make_app
 from pyshelf.services import policy
-from pyshelf.ui.dialogs.packages import Manager
+from pyshelf.ui.dialogs.packages import Manager, SourceDialog
 from pyshelf.ui.dialogs.transfer import Transfer
 from pyshelf.ui.window import Window
 from tests.fixtures import make_parent, wheel
@@ -65,6 +65,28 @@ def run():
         p.network.url.setText("https://example.invalid/simple")
         p.network.save()
         assert w.prefs.sources["本地测试"] == "https://example.invalid/simple"
+        network = p.network
+        index = "http://nexus:8081/repository/pypi-group/simple/"
+        network.name.setText("内网 Nexus")
+        network.url.setText(index)
+        assert "明文" in network.hint.text()
+        network.save()
+        assert network.t.item(network.t.currentRow(), 1).text() == "HTTP"
+        with patch.object(QMessageBox, "warning", return_value=QMessageBox.No):
+            network.use()
+        assert w.index == ""
+        with patch.object(QMessageBox, "warning", return_value=QMessageBox.Yes):
+            network.use()
+        assert w.index == w.data["index"] == w.settings.value("index") == index
+        assert "HTTP 明文" in w.source.text()
+        dlg = SourceDialog(w)
+        assert dlg.sources.currentText() == "内网 Nexus"
+        dlg.sources.setCurrentIndex(dlg.sources.count() - 1)
+        dlg.address.setText("http://10.0.0.20:8081/simple/")
+        dlg.save()
+        assert dlg.index == "http://10.0.0.20:8081/simple/"
+        w.apply_source("")
+        assert not w.data["index"]
         w.navigate(6)
         w.projects.root.setText(tmp)
         w.projects.scan()

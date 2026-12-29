@@ -117,7 +117,7 @@ class Transfer(QDialog):
             "选择含 PyShelf.json 的目录，在同级生成 ZIP",
         )
         self.pack_btn.clicked.connect(self.pack_existing)
-        self.pack_btn.setVisible(host.enabled("download"))
+        self.pack_btn.setVisible(host.features["download"]["enabled"])
         h.addWidget(self.pack_btn)
         v.addLayout(h)
         env = QFrame()
@@ -324,7 +324,7 @@ class Transfer(QDialog):
             self.path.setText(path)
 
     def pack_existing(self):
-        if self.job or self.modified or not self.host.permit("download"):
+        if self.job or self.modified or not self.host.features["download"]["enabled"]:
             return
         folder = QFileDialog.getExistingDirectory(
             self, "选择完整离线包目录，ZIP 将保存在同级", self.path.text()
@@ -364,6 +364,8 @@ class Transfer(QDialog):
             self.entry.log(txt)
 
     def background_download(self):
+        if not self.host.permit("download"):
+            return
         parent = self.path.text().strip().strip('"')
         try:
             if not parent or not Path(parent).is_absolute():
@@ -433,6 +435,8 @@ class Transfer(QDialog):
         self.start_job("rebuild", (location, text))
 
     def begin(self):
+        if not self.importing and not self.host.permit("download"):
+            return
         if self.job:
             return
         if self.modified:

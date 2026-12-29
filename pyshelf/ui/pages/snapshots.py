@@ -157,7 +157,8 @@ class Snapshots(Page):
         n = len(self.specs())
         self.n.setText(f"已选择 {n} 项")
         self.restore.setEnabled(
-            self.host.enabled("library")
+            self.host.enabled("online")
+            and self.host.enabled("library")
             and n > 0
             and self.have.currentData() == 0
             and "pip" in self.host.packages
@@ -177,8 +178,11 @@ class Snapshots(Page):
                 self.same.setChecked(True)
                 self.host.tell("快照已保存，可从参考环境中选择。")
 
-    def load(self):
-        path, _ = QFileDialog.getOpenFileName(self, "导入内网环境快照", "", "PyShelf 快照 (*.json)")
+    def load(self, path=None):
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(
+                self, "导入内网环境快照", "", "PyShelf 快照 (*.json)"
+            )
         if path:
             try:
                 doc = workspace.read_snapshot(path)

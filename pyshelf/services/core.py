@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
@@ -83,25 +84,54 @@ INDEXES = {
 }
 
 
-def validate_index(url):
-    from urllib.parse import urlsplit
+CUSTOM_INDEX = "自定义 HTTP / HTTPS 源"
 
+
+def validate_index(url):
     if not url:
         return ""
-    parsed = urlsplit(url)
+    error = "请输入有效的 HTTP 或 HTTPS 地址，不能包含账号、密码、查询参数或片段。"
+    try:
+        parsed = urlsplit(url)
+        host, port = parsed.hostname, parsed.port
+    except ValueError:
+        raise ValueError(error) from None
     if (
-        parsed.scheme != "https"
-        or not parsed.hostname
+        parsed.scheme not in ("http", "https")
+        or not host
         or parsed.username is not None
-        or parsed.password is not None
-        or parsed.query
-        or parsed.fragment
-        or "\\" in url
-        or any(c.isspace() for c in url)
-        or parsed.port == 0
+        or port == 0
+        or parsed.netloc.endswith(":")
+        or any(c in "\\?#" or c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url)
     ):
-        raise ValueError("请输入 HTTPS 地址，不要包含账号、密码、查询参数或片段。")
+        raise ValueError(error)
+    # Only a single literal host may reach pip's trusted-host list. Never allow
+    # wildcards, encoded delimiters or a second origin in the authority.
+    if parsed.scheme == "https":
+        return url
+    if ":" in host:
+        if not re.fullmatch(r"\[[0-9a-fA-F:.]+\](?::[0-9]+)?", parsed.netloc):
+            raise ValueError(error)
+    elif not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9._-]*(?::[0-9]+)?", parsed.netloc):
+        raise ValueError(error)
     return url
+
+
+def http_host(index):
+    """Return the selected HTTP authority including its explicit port, if any."""
+    if not index.lower().startswith("http://"):
+        return ""
+    return urlsplit(validate_index(index)).netloc.lower()
+
+
+# One GUI process owns one network policy. Worker threads consult it before I/O.
+OFFLINE_MESSAGE = "完全离线模式已阻止联网操作。可在设置中心的「网络与安全」中切换。"
+offline_only = False
+
+
+def require_online():
+    if offline_only:
+        raise PermissionError(OFFLINE_MESSAGE)
 
 
 def clean_env(index=""):
@@ -127,6 +157,8 @@ def clean_env(index=""):
         PIP_NO_COLOR="1",
     )
     if index:
+        require_online()
+    if index or offline_only:
         for name in list(env):
             if name.upper().startswith("PIP_"):
                 del env[name]
@@ -138,6 +170,12 @@ def clean_env(index=""):
             PIP_PROGRESS_BAR="off",
             PIP_NO_COLOR="1",
         )
+        if offline_only:
+            env.pop("PIP_INDEX_URL", None)
+            env["PIP_NO_INDEX"] = "1"
+        trusted = http_host(index)
+        if trusted:
+            env["PIP_TRUSTED_HOST"] = trusted
     return env
 
 

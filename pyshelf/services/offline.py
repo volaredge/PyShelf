@@ -15,7 +15,7 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name, parse_wheel_filename
 from packaging.version import Version
 
-from pyshelf.services.core import clean_env, sanitize
+from pyshelf.services.core import clean_env, require_online, sanitize
 
 MANIFEST = "PyShelf.json"
 # --no-index alone would still allow direct URLs. Also isolate pip config, reject
@@ -212,6 +212,8 @@ sys.exit(main(sys.argv[1:]))
 
 
 def run_pip(exe, args, log, stop, offline, index="", markers=None):
+    if not offline:
+        require_online()
     env = clean_env("" if offline else index)
     base = [exe, "-X", "utf8"]
     if offline:
@@ -459,6 +461,8 @@ def rebuild_bundle(exe, data, directory, text, log, stop):
 def download(
     exe, data, parent, text, log, stop, destination_env=None, wheelhouse=None, online=True
 ):
+    if online:
+        require_online()
     specs = requirements(text)
     opts = data.get("options", {})
     destination = Path(parent).resolve()

@@ -58,6 +58,9 @@ IGNORE = {
 
 def analyse(root, data, log, stop):
     base = Path(root)
+    single = base if base.is_file() and base.suffix.lower() in (".py", ".pyw") else None
+    if single:
+        base = single.parent
     if not base.is_dir():
         raise ValueError("请选择有效项目目录。")
     refs = defaultdict(set)
@@ -83,6 +86,9 @@ def analyse(root, data, log, stop):
         if p in (base, base / "src"):
             local.update(dirs)
             local.update(Path(n).stem for n in names if n.endswith((".py", ".pyw")))
+        if single:
+            dirs.clear()
+            names = [single.name]
         for name in names:
             if stop():
                 raise InterruptedError

@@ -123,7 +123,11 @@ class Editor(Page):
             ("预览安装", "plus", "install", "library", ""),
             ("离线下载", "download-outline", "download", "download", "primary"),
         ]:
-            host.bind_feature(action(bar, title, glyph, lambda op=op: self.forward(op), role), key)
+            host.bind_feature(
+                action(bar, title, glyph, lambda op=op: self.forward(op), role),
+                key,
+                *(("online",) if op == "install" else ()),
+            )
         self.v.addLayout(bar)
         self.render()
 
@@ -321,8 +325,8 @@ class Editor(Page):
         )
         return choice == QMessageBox.Discard or (choice == QMessageBox.Save and self.save())
 
-    def replace(self, text, path=None):
-        if not self.confirm():
+    def replace(self, text, path=None, *, approved_text=None):
+        if self.text() != approved_text and not self.confirm():
             return False
         if self.stack.currentIndex():
             self.switch()

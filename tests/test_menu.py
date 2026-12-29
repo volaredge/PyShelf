@@ -40,7 +40,7 @@ def run():
         assert not m.apply.isEnabled()
         w.tasks.toggle()
         entry = w.tasks.submit("等待下载", lambda *_: None, requires=("download",))
-        for key in ["library", "source", "tasks", "logs", "settings"]:
+        for key in ["home", "library", "source", "tasks", "logs", "settings"]:
             m.controls[key]["visible"].click()
         for key in ["graph", "download", "repository", "import"]:
             m.controls[key]["enabled"].click()
@@ -69,7 +69,7 @@ def run():
         assert len(w.tasks.entries) == 1
         w.close()
         w, m = start()
-        assert w.stack.currentIndex() == 6 and not w.enabled("download")
+        assert w.stack.currentIndex() == 12 and not w.enabled("download")
         w.settings_button.click()
         assert w.stack.currentIndex() == 10
         for key, switches in m.controls.items():

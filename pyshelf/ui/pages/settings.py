@@ -102,7 +102,53 @@ class Settings(Page):
         section.addLayout(actions)
         self.menu = MenuSettings(host)
         self.tabs.addTab(self.menu, "功能控制")
+        self.security = QWidget()
+        self.tabs.addTab(self.security, "网络与安全")
+        policy = card(box(self.security, True), weight=1, pad=20, gap=14)
+        self.offline = QCheckBox("完全离线模式")
+        self.offline.setChecked(core.offline_only)
+        self.offline.toggled.connect(self.toggle_offline)
+        policy.addWidget(self.offline)
+        self.policy_note = label("", 13, BLUE, True)
+        self.policy_note.setWordWrap(True)
+        policy.addWidget(self.policy_note)
+        for title, detail in [
+            (
+                "保留本地操作",
+                "项目检查、生成修复清单、静态分析、虚拟环境、已登记的本地 wheel 和 ZIP 导入仍可使用。",
+            ),
+            (
+                "暂停联网功能",
+                "禁用软件源与测速、检查更新、在线安装与升级、下载及联网补齐。等待中的联网任务将取消，恢复常规模式后需手动重试。",
+            ),
+            (
+                "适用范围",
+                "此模式约束 PyShelf 自身的网络操作。请使用本机文件和可信解释器。系统共享盘、其他程序及第三方启动代码由系统网络策略管理。",
+            ),
+        ]:
+            policy.addWidget(label(title, 14, INK, True))
+            text = label(detail, 13, MUTED)
+            text.setWordWrap(True)
+            policy.addWidget(text)
+        policy.addStretch()
+        self.policy_status()
         self.load(host.prefs.values)
+
+    def policy_status(self):
+        self.policy_note.setText(
+            "已启用，重启后仍保持离线。"
+            if core.offline_only
+            else "常规模式 · 开关立即生效并单独保存。"
+        )
+
+    def toggle_offline(self, enabled):
+        if not self.host.set_offline(enabled):
+            self.offline.blockSignals(True)
+            self.offline.setChecked(core.offline_only)
+            self.offline.blockSignals(False)
+            self.policy_note.setText(self.host.status.text())
+            return
+        self.policy_status()
 
     def refresh(self):
         self.load(self.host.prefs.values)
@@ -143,7 +189,7 @@ class Settings(Page):
 
         h = self.host
         i = self.locks.currentRow()
-        if i < 0 or h.job or h.background:
+        if not h.permit("rules") or i < 0 or h.job or h.background:
             return
         key = self.locks.item(i, 0).text()
         if (
@@ -217,11 +263,17 @@ class Network(QWidget):
         self.name.setMaximumWidth(172)
         bar.addWidget(self.name)
         self.url = QLineEdit()
-        self.url.setPlaceholderText("https://packages.example.com/simple")
+        self.url.setPlaceholderText("HTTP 或 HTTPS 索引地址，以 /simple/ 结尾")
+        self.url.setToolTip("Nexus 示例  http://nexus:8081/repository/pypi-group/simple/")
+        self.url.textChanged.connect(self.update_hint)
         bar.addWidget(self.url, 1)
         action(bar, "保存自定义源", "plus", self.save)
         v.addLayout(bar)
-        self.t = table(["名称", "索引地址", "响应耗时", "连接诊断"], [130, 0, 96, 222])
+        self.hint = label("", 12, MUTED)
+        self.hint.setWordWrap(True)
+        self.update_hint()
+        v.addWidget(self.hint)
+        self.t = table(["名称", "协议", "索引地址", "响应耗时", "连接诊断"], [132, 84, 0, 95, 188])
         self.t.cellDoubleClicked.connect(self.edit)
         v.addWidget(self.t, 1)
         self.package = QLineEdit("pip")
@@ -236,7 +288,7 @@ class Network(QWidget):
         action(bar, "使用所选源", "check", self.use, "primary")
         v.addLayout(bar)
         info = label(
-            "仅在手动检测时向所选 HTTPS 源发送测试包名。使用系统网络配置并校验证书，耗时包含连接和读取首段响应。pip 默认配置请用底部入口选择。",
+            "仅在手动检测时发送测试包名。检测内部包请用「检测所选」，避免向公共源发送包名。双击自定义源可编辑。",
             12,
             MUTED,
         )
@@ -244,17 +296,28 @@ class Network(QWidget):
         v.addWidget(info)
         self.render()
 
+    def update_hint(self, *_):
+        insecure = self.url.text().strip().lower().startswith("http://")
+        self.hint.setStyleSheet("color:" + (ORANGE if insecure else MUTED))
+        self.hint.setText(
+            "HTTP 明文传输，仅用于可信内网。不要填写账号、密码或令牌。"
+            if insecure
+            else "推荐 HTTPS。内网 Nexus 示例  http://nexus:8081/repository/pypi-group/simple/"
+        )
+
     def render(self):
-        self.title.setText("当前软件源  ·  " + self.host.source_name())
+        self.title.setText("当前软件源  ·  " + self.host.source_label())
         self.rows = [(k, v) for k, v in (core.INDEXES | self.host.prefs.sources).items() if v]
         self.t.setRowCount(len(self.rows))
         for i, (name, url) in enumerate(self.rows):
             put(self.t, i, 0, name, BLUE if self.host.index == url else INK)
-            put(self.t, i, 1, url, MUTED)
+            insecure = url.lower().startswith("http://")
+            put(self.t, i, 1, "HTTP" if insecure else "HTTPS", ORANGE if insecure else GREEN)
+            put(self.t, i, 2, url, MUTED)
             ms, status = self.results.get(url, (None, "尚未检测"))
-            put(self.t, i, 2, f"{ms} ms" if ms is not None else "—", MUTED)
+            put(self.t, i, 3, f"{ms} ms" if ms is not None else "—", MUTED)
             put(
-                self.t, i, 3, status, GREEN if status == "可用" else MUTED if ms is None else ORANGE
+                self.t, i, 4, status, GREEN if status == "可用" else MUTED if ms is None else ORANGE
             )
         if self.t.currentRow() < 0 and self.rows:
             self.t.setCurrentCell(0, 0)
@@ -269,8 +332,8 @@ class Network(QWidget):
         name = self.name.text().strip()
         try:
             url = core.validate_index(self.url.text().strip())
-            if not url or not name or name in core.INDEXES or name == "自定义 HTTPS 源":
-                raise ValueError("请输入自定义名称和有效 HTTPS 地址。")
+            if not url or not name or name in core.INDEXES or name == core.CUSTOM_INDEX:
+                raise ValueError("请填写未被内置源占用的名称和有效的 HTTP 或 HTTPS 地址。")
             if (
                 name in self.host.prefs.sources
                 and QMessageBox.question(
@@ -283,12 +346,16 @@ class Network(QWidget):
                 != QMessageBox.Yes
             ):
                 return
+            was_active = self.host.prefs.sources.get(name) == self.host.index
             self.host.prefs.sources[name] = url
             self.host.prefs.save("sources", "all", self.host.prefs.sources)
+            self.host.source.setText("软件源  ·  " + self.host.source_label())
             self.name.clear()
             self.url.clear()
             self.render()
             self.t.setCurrentCell(self.rows.index((name, url)), 0)
+            if was_active and self.host.index != url:
+                self.title.setText("已保存新地址，当前仍使用原地址。点击「使用所选源」切换。")
         except ValueError as exc:
             QMessageBox.warning(self, "地址无效", str(exc))
 
@@ -309,6 +376,8 @@ class Network(QWidget):
             self.render()
 
     def test(self, all_sources):
+        if not self.host.permit("source"):
+            return
         if self.t.currentRow() < 0:
             return
         urls = [url for _, url in self.rows] if all_sources else [self.rows[self.t.currentRow()][1]]

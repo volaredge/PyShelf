@@ -389,7 +389,7 @@ class PackageViewMixin:
             "lock-outline",
             "soft" if rule_text else "flat",
         )
-        lock.setEnabled(not self.job and not self.background)
+        lock.setEnabled(self.enabled("rules") and not self.job and not self.background)
         lock.clicked.connect(self.edit_rule)
         lock.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         lock.setToolTip(rule_text or "固定版本、限制大版本或忽略更新")
@@ -421,7 +421,9 @@ class PackageViewMixin:
         v.addLayout(actions)
         more = box(gap=8)
         switch = button("指定版本", "tag-outline", "flat", "输入目标版本，预览后升级或降级")
-        switch.setEnabled(not self.job and "pip" in self.packages and not p["source"])
+        switch.setEnabled(
+            self.enabled("online") and not self.job and "pip" in self.packages and not p["source"]
+        )
         switch.clicked.connect(lambda: self.manage(initial=p["name"] + "==" + p["version"]))
         more.addWidget(switch)
         more.addStretch()

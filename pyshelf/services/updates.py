@@ -71,6 +71,7 @@ def _fetch(cmd, env, stop):
 
 
 def query(exe, packages, env, stop, progress, options=None):
+    core.require_online()
     commands = batches(exe, packages, options)
     count = len(commands)
     progress(0, count)

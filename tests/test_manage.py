@@ -85,7 +85,7 @@ def run():
         )
         assert core.clean_env()["PIP_FIND_LINKS"] == repo.as_uri()
         for bad in [
-            "http://example.com",
+            "http://",
             "https://me:key@example.com/simple",
             "--bad",
             "file:///tmp/pip",
