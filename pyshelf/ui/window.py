@@ -24,30 +24,25 @@ from PySide6.QtWidgets import (
 from pyshelf import __version__
 from pyshelf.data import workspace
 from pyshelf.data.preferences import Preferences
+from pyshelf.plugin.manager import PluginManager
 from pyshelf.services import core
 from pyshelf.ui.dialogs.packages import Manager, SourceDialog
-from pyshelf.ui.features import DIAGNOSTICS, PAGES, FeatureControls, normalize
+from pyshelf.ui.features import DIAGNOSTICS, FeatureControls, normalize
 from pyshelf.ui.jobs import PackageJobsMixin
-from pyshelf.ui.pages.dashboard import Dashboard, Diagnostics
-from pyshelf.ui.pages.editor import Editor
+from pyshelf.ui.pages.dashboard import Dashboard
 from pyshelf.ui.pages.environments import Environments
-from pyshelf.ui.pages.graph import Graph
-from pyshelf.ui.pages.history import History
 from pyshelf.ui.pages.library import PackageViewMixin
-from pyshelf.ui.pages.projects import Projects, Templates
-from pyshelf.ui.pages.repository import Repository
+from pyshelf.ui.pages.menu import MenuSettings
 from pyshelf.ui.pages.settings import Settings
-from pyshelf.ui.pages.snapshots import Snapshots
-from pyshelf.ui.pages.storage import Storage
 from pyshelf.ui.pages.tasks import Tasks
-from pyshelf.ui.pages.workbench import Workbench
 from pyshelf.ui.protection import Protection
 from pyshelf.ui.sidebar import Sidebar
 from pyshelf.ui.style import BLUE, INK, MUTED, box, button, icon, label, logo
+from pyshelf.ui.widgets import Task
 
 
 class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, FeatureControls):
-    def __init__(self, settings=None, paths=None):
+    def __init__(self, settings=None, paths=None, *, safe=False, bundled=None):
         super().__init__()
         self.setWindowTitle(f"PyShelf {__version__}  ·  Python 依赖管理")
         self.resize(1290, 810)
@@ -61,10 +56,8 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         self.prefs = Preferences(self.settings, self.store)
         core.offline_only = self.settings.value("offlineOnly", False, type=bool)
         self.feature_links = []
-        try:
-            self.features = normalize(self.prefs.read("menu", "features"))
-        except (TypeError, ValueError):
-            self.features = normalize()
+        self.plugins = PluginManager(self, self.store.base / "plugins", safe, bundled)
+        self.load_features()
         self.locks = {}
         self.background = None
         try:
@@ -139,11 +132,14 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         self.task_button = button("任务中心", "playlist-check", "soft")
         self.task_button.clicked.connect(lambda: self.navigate(9))
         row.addWidget(self.task_button)
+        self.plugin_button = button("", "puzzle-outline", "flat", "插件管理")
+        self.plugin_button.clicked.connect(self.show_plugins)
+        row.addWidget(self.plugin_button)
         self.settings_button = settings_btn = button("", "cog-outline", "flat", "设置中心")
-        settings_btn.clicked.connect(lambda: self.navigate(10))
+        settings_btn.setToolTip("设置中心 · 配置软件源、性能、菜单和插件")
         row.addWidget(settings_btn)
         root.addWidget(top)
-        center = box()
+        self.center = center = box()
         root.addLayout(center, 1)
         self.rail = Sidebar(self)
         self.nav = self.rail.pages
@@ -183,23 +179,14 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         bottom.addWidget(self.source)
         bottom.addWidget(logs)
         shell.addLayout(bottom)
-        for cls in (Graph, Snapshots, Environments, Storage, History):
-            self.stack.addWidget(cls(self))
-        self.projects = Projects(self)
-        self.repository = Repository(self)
-        self.templates = Templates(self)
+        # Keep the 4.8 page numbers stable while plugins construct pages on demand.
         self.tasks = Tasks(self)
         self.preferences = Settings(self)
-        for page in (self.projects, self.repository, self.templates, self.tasks, self.preferences):
-            self.stack.addWidget(page)
-        self.editor = Editor(self)
-        self.stack.addWidget(self.editor)
-        self.workbench = Workbench(self)
-        self.stack.addWidget(self.workbench)
         self.dashboard = Dashboard(self)
-        self.stack.addWidget(self.dashboard)
-        self.diagnostics = Diagnostics(self)
-        self.stack.addWidget(self.diagnostics)
+        fixed = {3: Environments(self), 10: self.preferences, 13: self.dashboard}
+        for i in range(1, 15):
+            self.stack.addWidget(fixed[i] if i in fixed else QWidget())
+        self.reserve_slots()
         from PySide6.QtGui import QShortcut
 
         self.find_shortcut = QShortcut("Ctrl+F", self, activated=self.search_library)
@@ -207,6 +194,8 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         self.apply_features(initial=True)
         self.fill()
         self.paths = paths
+        self.discovery = None
+        self._close_requested = False
         from pyshelf.ui.drops import FileDrops
 
         self.drops = FileDrops(self)
@@ -216,30 +205,135 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         super().resizeEvent(event)
         if not hasattr(self, "preferences"):
             return
-        self.layout_rail()
+
+        def layout_class(size):
+            return (
+                size.width() < 1160,
+                size.height() < 755,
+                size.height() < 790,
+                size.height() < 860,
+                size.height() < 890,
+            )
+
+        if layout_class(event.oldSize()) != layout_class(event.size()):
+            self.layout_rail()
 
     def layout_rail(self):
         self.rail.arrange()
         for i, width in enumerate([88, 88, 80] if self.width() < 1160 else [106, 106, 92], 1):
             self.table.setColumnWidth(i, width)
 
-    def navigate(self, index):
-        if index not in PAGES:
+    def loaded_page(self, key):
+        return self.plugins.instances.get("pyshelf." + key, self.plugins.retained.get(key))
+
+    @property
+    def editor(self):
+        return self.plugins.page(self.plugins.by_key["editor"])
+
+    @property
+    def workbench(self):
+        return self.plugins.page(self.plugins.by_key["workbench"])
+
+    @property
+    def projects(self):
+        return self.plugins.page(self.plugins.by_key["projects"])
+
+    @property
+    def templates(self):
+        return self.plugins.page(self.plugins.by_key["templates"])
+
+    @property
+    def repository(self):
+        return self.plugins.page(self.plugins.by_key["repository"])
+
+    @property
+    def diagnostics(self):
+        return self.plugins.page(self.plugins.by_key["diagnostics"])
+
+    def load_features(self):
+        try:
+            self.features = normalize(self.prefs.read("menu", "features"), self.catalog)
+        except (TypeError, ValueError):
+            self.features = normalize(catalog=self.catalog)
+
+    def reserve_slots(self):
+        while self.stack.count() <= max(self.pages):
+            self.stack.addWidget(QWidget())
+
+    def show_plugins(self):
+        if self.navigate(10):
+            self.preferences.tabs.setCurrentWidget(self.preferences.plugin_center)
+            return True
+        return False
+
+    def rebuild_plugins(self):
+        self.load_features()
+        self.reserve_slots()
+        old = self.rail
+        self.rail = Sidebar(self)
+        self.nav = self.rail.pages
+        self.center.replaceWidget(old, self.rail)
+        old.hide()
+        old.deleteLater()
+        self.nav.button(self.stack.currentIndex()).setChecked(True)
+        settings = self.preferences
+        i = settings.tabs.indexOf(settings.menu)
+        settings.tabs.removeTab(i)
+        settings.menu.deleteLater()
+        settings.menu = MenuSettings(self)
+        settings.tabs.insertTab(i, settings.menu, "功能控制")
+        self.apply_features()
+        settings.plugin_center.refresh()
+
+    def open_feature(self, key, **params):
+        key = self.plugins.resolve(key)
+        f = self.by_key.get(key)
+        if key == "rules":
+            return self.show_rules()
+        if key in ("download", "import"):
+            return self.transfer(key == "import", **params)
+        if f is None or f.page is None:
+            self.tell("功能未安装或没有独立页面 · " + key)
             return False
+        return self.navigate(f.page, **params)
+
+    def navigate(self, index, **params):
+        if index not in self.pages:
+            return False
+        feature = self.pages[index]
         if not self.page_available(index):
             self.nav.button(self.stack.currentIndex()).setChecked(True)
-            if self.permit(PAGES[index].key):
+            if self.permit(feature.key):
                 self.tell("当前任务结束后可进入此页")
+            return False
+        spec = self.plugins.by_key.get(feature.key)
+        if spec and not self.plugins.call(spec.id, self.plugins.page, spec):
+            self.nav.button(self.stack.currentIndex()).setChecked(True)
             return False
         self.nav.button(index).setChecked(True)
         self.stack.setCurrentIndex(index)
         self.rail.select(index)
         if index == DIAGNOSTICS:
             self.diagnostics.category.setCurrentIndex(0)
+        return self.refresh_page(**params)
+
+    def refresh_page(self, **params):
+        index = self.stack.currentIndex()
+        page = self.stack.currentWidget()
+        spec = self.plugins.by_key.get(self.pages[index].key)
+        if spec:
+
+            def refresh_plugin():
+                if hasattr(page, "refresh"):
+                    page.refresh()
+                if params and hasattr(page, "open_params"):
+                    page.open_params(**params)
+
+            return self.plugins.call(spec.id, refresh_plugin)
         if index:
-            self.stack.currentWidget().refresh()
-        elif self.current in self.packages:
-            self.filter_rows()
+            page.refresh()
+        else:
+            self.draw_details()
         return True
 
     def record(self, action, status, detail):
@@ -261,25 +355,55 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
             self.tell("快照保存失败：" + str(exc))
 
     def load_paths(self):
-        paths = self.paths if self.paths is not None else core.discover()
-        prev = self.settings.value("python", "")
-        for path in paths:
-            self.add_path(path)
-        if self.paths is None:
+        # Take the SQLite and QSettings snapshot on the GUI thread.
+        registered = tuple(self.store.registered())
+        prev = self.settings.value("python", "") if self.prefs.values["restore"] else ""
+        if self.paths is not None:
+            self.finish_discovery(self.paths, registered, prev)
+            return
+
+        def discover():
+            paths = list(core.discover())
             base = (
                 Path(sys.executable).parent.parent
                 if getattr(sys, "frozen", False)
                 else Path(__file__).resolve().parents[2]
             )
-            env_root = base / "environments"
-            if env_root.is_dir():
-                for path in sorted(env_root.glob("*/Scripts/python.exe")):
-                    if (path.parent.parent / "pyvenv.cfg").is_file():
-                        self.add_path(str(path))
-        for path in self.store.registered():
+            folder = base / "environments"
+            if folder.is_dir():
+                paths.extend(
+                    str(p)
+                    for p in sorted(folder.glob("*/Scripts/python.exe"))
+                    if (p.parent.parent / "pyvenv.cfg").is_file()
+                )
+            return paths
+
+        self.background = self.discovery = Task(self, discover)
+        self.discovery.finished.connect(
+            lambda: self.discovery_done(registered, prev), Qt.QueuedConnection
+        )
+        self.tell("正在查找本机 Python 解释器…")
+        self.sync()
+        self.discovery.start()
+
+    def discovery_done(self, registered, prev):
+        worker = self.discovery
+        self.discovery = self.background = None
+        worker.deleteLater()
+        if self._close_requested:
+            self.close()
+            return
+        if worker.error:
+            self.log("解释器发现失败 · " + worker.error)
+        self.finish_discovery(worker.answer or [], registered, prev)
+
+    def finish_discovery(self, paths, registered, prev):
+        for path in paths:
+            self.add_path(path)
+        for path in registered:
             if Path(path).is_file():
                 self.add_path(path)
-        if self.prefs.values["restore"] and prev and Path(prev).is_file():
+        if prev and Path(prev).is_file():
             self.env.setCurrentIndex(self.add_path(prev))
         self.env.currentIndexChanged.connect(self.scan)
         self.scan()
@@ -331,8 +455,7 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         return name + ("（HTTP 明文）" if core.http_host(self.index) else "")
 
     def show_rules(self):
-        if self.permit("rules") and self.shown("rules") and self.navigate(10):
-            self.preferences.tabs.setCurrentWidget(self.preferences.rules)
+        return self.plugins.activate("rules")
 
     def show_network_policy(self):
         if self.navigate(10):
@@ -359,6 +482,7 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
             self.tell("无法保存网络设置，运行模式保持不变。请检查配置目录的写入权限。")
             return False
         core.offline_only = enabled
+        self.plugins.emit("offline.changed", enabled)
         self.offline_badge.setVisible(enabled)
         self.checked = self.partial = False
         for item in self.packages.values():
@@ -427,10 +551,14 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         self.run_dialog(Manager(self, batch, initial))
 
     def transfer(self, importing, target_doc=None, specs="", folder=""):
-        if not self.permit("import" if importing else "download"):
-            return
+        return self.plugins.activate(
+            "import" if importing else "download", target_doc=target_doc, specs=specs, folder=folder
+        )
+
+    def run_transfer(self, importing, target_doc=None, specs="", folder=""):
         if self.job or self.background or not self.data or "pip" not in self.packages:
-            return
+            self.tell("请等待扫描结束并选择安装了 pip 的解释器。")
+            return False
         from pyshelf.ui.dialogs.transfer import Transfer
 
         try:
@@ -510,10 +638,11 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
 
     def sync(self):
         busy = self.job is not None or self.background is not None
-        for i in PAGES:
+        for i in self.pages:
             self.nav.button(i).setEnabled(self.page_available(i))
         self.task_button.setEnabled(self.page_available(9))
         self.settings_button.setEnabled(self.page_available(10))
+        self.plugin_button.setEnabled(self.page_available(10))
         self.log_button.setEnabled(self.enabled("logs"))
         self.env.setEnabled(not busy)
         self.choose.setEnabled(not busy)
@@ -533,7 +662,7 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
                 and "pip" in self.packages
                 and (w is not self.install or not core.offline_only)
             )
-        available = sum(1 for p in self.packages.values() if self.allowed(p))
+        available = getattr(self, "upgrade_count", 0) if self.packages else 0
         self.batch.setEnabled(not busy and bool(available) and "pip" in self.packages)
         self.batch.setToolTip(
             f"从 {available} 个可升级包中勾选" if available else "检查更新并发现可升级的包后启用"
@@ -544,11 +673,16 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
         self.busy.setVisible(busy)
         self.stop.setVisible(self.job is not None and self.kind == "updates")
         self.rail.sync()
-        if self.stack.currentWidget() in (self.dashboard, self.diagnostics):
+        if self.stack.currentIndex() in (13, DIAGNOSTICS):
             self.stack.currentWidget().refresh()
         self.draw_details()
 
     def closeEvent(self, event):
+        if self.discovery is not None:
+            self._close_requested = True
+            self.hide()
+            event.ignore()
+            return
         if any(e.work for e in self.tasks.active()):
             if self.enabled("tasks"):
                 self.navigate(9)
@@ -573,11 +707,13 @@ class Window(QMainWindow, PackageViewMixin, PackageJobsMixin, Protection, Featur
             self.tell("变更尚未结束，请等待 pip 完成后关闭")
             event.ignore()
             return
-        if not self.editor.confirm():
+        editor = self.loaded_page("editor")
+        if editor is not None and not editor.confirm():
             event.ignore()
             return
         if self.job:
             self.job.kill()
             self.job.waitForFinished(2000)
+        self.plugins.shutdown()
         self.store.db.close()
         super().closeEvent(event)

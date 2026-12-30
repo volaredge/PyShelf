@@ -14,7 +14,7 @@ from pyshelf.app import make_app
 from pyshelf.services import workbench
 from pyshelf.services.policy import identity
 from pyshelf.ui.dialogs.project import ProjectDialog, Review
-from pyshelf.ui.window import Window
+from tests.full_profile import full_window as Window
 
 
 def run():

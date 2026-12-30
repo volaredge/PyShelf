@@ -1,7 +1,7 @@
 """Package table, filters, dependency details and actions."""
 
 from PySide6.QtCore import QSize, Qt, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QFont
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -13,20 +13,19 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QScrollArea,
     QSizePolicy,
-    QTableWidget,
-    QTableWidgetItem,
+    QSplitter,
+    QTableView,
     QWidget,
 )
 
-from pyshelf.services import core
 from pyshelf.ui.dialogs.packages import remove_package
+from pyshelf.ui.pages.package_model import PackageModel
 from pyshelf.ui.style import (
     BLUE,
     GREEN,
     INK,
     MUTED,
     ORANGE,
-    PALETTE,
     Stat,
     box,
     button,
@@ -47,16 +46,6 @@ def rule():
     w.setObjectName("rule")
     w.setFixedHeight(1)
     return w
-
-
-class Cell(QTableWidgetItem):
-    def __lt__(self, other):
-        if self.column() in (1, 2):
-            try:
-                return core.Version(self.text()) < core.Version(other.text())
-            except core.InvalidVersion:
-                pass
-        return self.text().casefold() < other.text().casefold()
 
 
 class PackageViewMixin:
@@ -87,6 +76,7 @@ class PackageViewMixin:
         self.search.setClearButtonEnabled(True)
         self.search.addAction(icon("magnify"), QLineEdit.LeadingPosition)
         self.search.setFixedHeight(38)
+        self.search.setMinimumWidth(180)
         self.search.textChanged.connect(self.filter_rows)
         tools.addWidget(self.search, 1)
         self.scope = QComboBox()
@@ -117,10 +107,15 @@ class PackageViewMixin:
             w.setFixedHeight(38)
             tools.addWidget(w)
         body.addLayout(tools)
-        split = box(gap=14)
-        body.addLayout(split, 1)
+        self.split = split = QSplitter(Qt.Horizontal)
+        split.setChildrenCollapsible(False)
+        split.setHandleWidth(12)
+        split.setOpaqueResize(False)
+        split.setStyleSheet("QSplitter::handle:hover {background:#c9d8fa;border-radius:5px;}")
+        body.addWidget(split, 1)
         left = panel()
-        split.addWidget(left, 19)
+        left.setMinimumWidth(520)
+        split.addWidget(left)
         column = box(left, True, (1, 0, 1, 9))
         heading = box(pad=(17, 7, 12, 7), gap=10)
         self.heading = label("全部依赖", 15, INK, True)
@@ -133,8 +128,11 @@ class PackageViewMixin:
         heading.addWidget(self.refresh)
         heading.addWidget(self.export)
         column.addLayout(heading)
-        self.table = t = QTableWidget(0, 5)
-        t.setHorizontalHeaderLabels(["   包名称", "当前版本", "可用版本", "状态", "来源"])
+        self.table = t = QTableView()
+        self.package_model = PackageModel(t)
+        t.setModel(self.package_model)
+        t.setWordWrap(False)
+        self._detail_state = None
         t.setColumnWidth(4, 85)
         t.setEditTriggers(QAbstractItemView.NoEditTriggers)
         t.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -150,9 +148,11 @@ class PackageViewMixin:
         for i, width in enumerate([118, 118, 104], 1):
             t.setColumnWidth(i, width)
         head.setDefaultAlignment(Qt.AlignCenter)
-        t.horizontalHeaderItem(0).setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        head.setSectionsClickable(True)
+        head.setSortIndicatorShown(True)
         head.setSortIndicator(0, Qt.AscendingOrder)
-        t.currentCellChanged.connect(self.selected)
+        head.sortIndicatorChanged.connect(self.filter_rows)
+        t.selectionModel().currentRowChanged.connect(lambda index, _: self.selected(index.row()))
         column.addWidget(t, 1)
         self.empty = label("", 14, MUTED)
         self.empty.setAlignment(Qt.AlignCenter)
@@ -160,7 +160,14 @@ class PackageViewMixin:
         column.addWidget(self.empty, 1)
         right = panel()
         right.setMinimumWidth(294)
-        split.addWidget(right, 9)
+        split.addWidget(right)
+        split.setSizes([725, 345])
+        split.handle(1).setToolTip("拖动调整列表和详情的宽度")
+        split.splitterMoved.connect(
+            lambda *_: self.settings.setValue("library/split", split.saveState())
+        )
+        if self.settings.contains("library/split"):
+            split.restoreState(self.settings.value("library/split"))
         details = box(right, True, (1, 0, 1, 9))
         dh = box(pad=(17, 8, 14, 8))
         dh.addWidget(label("依赖详情", 15, INK, True))
@@ -200,58 +207,8 @@ class PackageViewMixin:
         t.setColumnHidden(4, not private)
         self.stats[0].setAccessibleName("可见依赖" if private else "已安装")
         self.stats[0].caption.setText("可见依赖" if private else "已安装")
-        t.blockSignals(True)
-        t.setSortingEnabled(False)
-        t.setRowCount(0)
-        t.setRowCount(len(self.packages))
-        icons = [icon("package-variant-closed", c[0]) for c in PALETTE]
-        for i, p in enumerate(self.packages.values()):
-            if p["issues"]:
-                status, color = "依赖异常", ORANGE
-            elif p["key"] in self.locks:
-                status, color = "已锁定", BLUE
-            elif p["source"]:
-                status, color = "自定义源", MUTED
-            elif p["latest"]:
-                status, color = "可升级", GREEN
-            else:
-                status, color = "已安装", "#687b95"
-            scope = "引用" if p.get("inherited") else "私有"
-            for col, val in enumerate([p["name"], p["version"], p["latest"] or "—", status, scope]):
-                cell = Cell(val)
-                cell.setData(Qt.UserRole, p["key"])
-                if col == 0:
-                    cell.setIcon(icons[sum(map(ord, p["key"])) % 5])
-                    f = cell.font()
-                    f.setWeight(QFont.DemiBold)
-                    cell.setFont(f)
-                else:
-                    cell.setTextAlignment(Qt.AlignCenter)
-                    cell.setForeground(
-                        QColor(
-                            [
-                                INK,
-                                "#405573",
-                                GREEN if p["latest"] else "#9aaabe",
-                                color,
-                                GREEN if p.get("inherited") else BLUE,
-                            ][col]
-                        )
-                    )
-                cell.setToolTip(
-                    (p["origin"] + "  ·  " + p["path"])
-                    if col == 4
-                    else (("\n".join(p["issues"]) if col == 3 else "") or val)
-                )
-                t.setItem(i, col, cell)
-        t.setSortingEnabled(True)
-        t.blockSignals(False)
-        nums = [
-            len(self.packages),
-            sum(self.allowed(p) for p in self.packages.values()),
-            sum(bool(p["issues"]) for p in self.packages.values()),
-            sum(k in self.locks for k in self.packages),
-        ]
+        nums = self.package_model.prepare(self.packages, self.locks, self.allowed)
+        self.upgrade_count = nums[1]
         for i, card in enumerate(self.stats):
             card.value.setText(
                 "—" if not self.data or (i == 1 and not self.checked) else str(nums[i])
@@ -266,31 +223,33 @@ class PackageViewMixin:
         term = self.search.text().casefold().strip()
         self.heading.setText(["全部依赖", "可升级", "依赖异常", "已锁定"][self.mode])
         t = self.table
-        t.blockSignals(True)
-        visible = []
-        target = -1
-        for i in range(t.rowCount()):
-            key = t.item(i, 0).data(Qt.UserRole)
-            p = self.packages[key]
-            show = bool([True, self.allowed(p), p["issues"], key in self.locks][self.mode]) and (
-                term in (p["name"] + " " + p["summary"]).casefold()
-                or core.canonicalize_name(term) in key
+        head = t.horizontalHeader()
+        model = self.package_model
+        selection = t.selectionModel()
+        selection.blockSignals(True)
+        try:
+            model.filter(
+                term,
+                self.mode,
+                self.scope.currentIndex(),
+                head.sortIndicatorSection(),
+                head.sortIndicatorOrder() == Qt.DescendingOrder,
             )
-            if self.scope.currentIndex():
-                show = show and bool(p.get("inherited")) == (self.scope.currentIndex() == 2)
-            t.setRowHidden(i, not show)
-            if show:
-                visible.append(i)
-                if key == self.current:
-                    target = i
+            visible = model.keys
+            target = -1
+            if visible:
+                try:
+                    target = visible.index(self.current)
+                except ValueError:
+                    target = 0
+                if t.currentIndex().row() != target:
+                    t.selectRow(target)
+        finally:
+            selection.blockSignals(False)
         self.count.setText(f"{len(visible)} 个包")
         self.empty.setVisible(not visible)
         t.setVisible(bool(visible))
-        if visible:
-            target = target if target >= 0 else visible[0]
-            t.setCurrentCell(target, 0)
-            t.selectRow(target)
-        else:
+        if not visible:
             text = (
                 "没有匹配的包"
                 if term
@@ -312,12 +271,11 @@ class PackageViewMixin:
             if not self.data:
                 text = "正在读取本地依赖…" if self.job else "请选择有效的 Python 解释器"
             self.empty.setText(text)
-        t.blockSignals(False)
         self.selected(target)
 
-    def selected(self, row, *args):
-        cell = self.table.item(row, 0) if row >= 0 else None
-        self.current = cell.data(Qt.UserRole) if cell else ""
+    def selected(self, row):
+        keys = self.package_model.keys
+        self.current = keys[row] if 0 <= row < len(keys) else ""
         self.draw_details()
 
     def go(self, key):
@@ -329,9 +287,23 @@ class PackageViewMixin:
         self.search.clear()
         self.search.blockSignals(False)
         self.filter_mode(0)
-        self.table.scrollToItem(self.table.currentItem(), QAbstractItemView.PositionAtCenter)
+        self.table.scrollTo(self.table.currentIndex(), QAbstractItemView.PositionAtCenter)
 
     def draw_details(self):
+        if self.stack.currentIndex() != 0:
+            return
+        state = (
+            self.package_model.revision,
+            self.current,
+            bool(self.job or self.background),
+            self.enabled("rules"),
+            self.shown("rules"),
+            self.enabled("online"),
+            self.checked,
+        )
+        if state == self._detail_state:
+            return
+        self._detail_state = state
         widget = QWidget()
         widget.setMinimumWidth(0)
         widget.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -349,6 +321,7 @@ class PackageViewMixin:
         names = box(vertical=True, gap=3)
         name = label(p["name"], 18, INK, True)
         name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        name.setWordWrap(True)
         name.setToolTip(p["name"])
         name.setTextInteractionFlags(Qt.TextSelectableByMouse)
         names.addWidget(name)
@@ -358,6 +331,7 @@ class PackageViewMixin:
             GREEN if p["latest"] else MUTED,
         )
         version.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        version.setWordWrap(True)
         version.setToolTip(version.text())
         names.addWidget(version)
         title.addLayout(names, 1)
@@ -384,25 +358,15 @@ class PackageViewMixin:
         paragraph(p["summary"] or "此包未提供简介。")
         actions = box(gap=7)
         rule_text = self.locks.get(p["key"])
-        lock = button(
-            "锁定规则  " + rule_text if rule_text else "锁定版本",
-            "lock-outline",
-            "soft" if rule_text else "flat",
-        )
-        lock.setEnabled(self.enabled("rules") and not self.job and not self.background)
-        lock.clicked.connect(self.edit_rule)
-        lock.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        lock.setToolTip(rule_text or "固定版本、限制大版本或忽略更新")
-        protection = box(gap=5)
-        protection.addWidget(lock, 1)
+        locations = box(gap=7)
+        impact = None
         if not self.data.get("venv"):
             impact = button(
                 "影响分析", "source-branch", "flat", "模拟升级或卸载，检查已知的共享环境"
             )
             impact.clicked.connect(self.review_impact)
             impact.setEnabled(not self.job and not self.background)
-            protection.addWidget(impact)
-        v.addLayout(protection)
+
         can = self.allowed(p)
         upgrade = button(
             "升级此包" if can else "暂无升级" if self.checked else "升级此包",
@@ -417,16 +381,37 @@ class PackageViewMixin:
         folder = button("安装目录", "folder-outline", tip=p["path"])
         folder.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(p["path"])))
         actions.addWidget(upgrade, 1)
-        actions.addWidget(folder, 1)
-        v.addLayout(actions)
+        if impact is not None:
+            locations.addWidget(impact, 1)
+        locations.addWidget(folder, 1)
         more = box(gap=8)
         switch = button("指定版本", "tag-outline", "flat", "输入目标版本，预览后升级或降级")
         switch.setEnabled(
-            self.enabled("online") and not self.job and "pip" in self.packages and not p["source"]
+            self.enabled("online")
+            and not self.job
+            and not self.background
+            and "pip" in self.packages
+            and not p["source"]
         )
         switch.clicked.connect(lambda: self.manage(initial=p["name"] + "==" + p["version"]))
-        more.addWidget(switch)
-        more.addStretch()
+        actions.addWidget(switch, 1)
+        v.addLayout(actions)
+        v.addLayout(locations)
+        if self.shown("rules"):
+            lock = button(
+                "锁定规则  " + rule_text if rule_text else "锁定版本",
+                "lock-outline",
+                "soft" if rule_text else "flat",
+            )
+            lock.setEnabled(self.enabled("rules") and not self.job and not self.background)
+            lock.clicked.connect(self.edit_rule)
+            lock.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            lock.setToolTip(rule_text or "固定版本、限制大版本或忽略更新")
+            more.addWidget(lock, 1)
+        elif rule_text:
+            more.addWidget(label("已锁定  " + rule_text, 12, BLUE), 1)
+        else:
+            more.addStretch()
         remove = button(
             "卸载",
             "trash-can-outline",
@@ -453,8 +438,6 @@ class PackageViewMixin:
         v.addLayout(more)
         if p["source"]:
             paragraph("由本地路径、URL 或可编辑项目安装，请从原来源更新。", ORANGE)
-        elif not self.checked:
-            paragraph("检查更新后可查看可用版本。")
         for issue in p["issues"]:
             paragraph("⚠  " + issue, ORANGE)
         for heading, rows in [
@@ -466,31 +449,49 @@ class PackageViewMixin:
             v.addWidget(label(heading + f"  ·  {len(rows)}", 13, INK, True))
             if not rows:
                 paragraph("无")
-            for key, desc, err in sorted(rows):
-                exists = key in self.packages
-                b = button("", None, "link")
-                b.setFixedHeight(30)
-                b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-                b.setToolTip(desc + ("  ·  " + err if err else ""))
-                b.setEnabled(exists)
-                inner = box(b, pad=(9, 0, 9, 0), gap=5)
-                title = label(desc, 12, ORANGE if err else "#385682")
-                title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-                inner.addWidget(title, 1)
-                inner.addWidget(
-                    label(
-                        self.packages[key]["version"] + "  ›" if exists else "缺失",
-                        12,
-                        ORANGE if err else MUTED,
-                    )
-                )
-                for w in b.findChildren(QLabel):
-                    w.setAttribute(Qt.WA_TransparentForMouseEvents)
-                b.clicked.connect(lambda _, k=key: self.go(k))
-                v.addWidget(b)
+            else:
+                links = box(vertical=True, gap=7)
+                v.addLayout(links)
+                self.add_links(links, sorted(rows))
         v.addStretch()
         self.scroll.setWidget(widget)
         self.scroll.verticalScrollBar().setValue(0)
+
+    def add_links(self, v, rows, start=0):
+        for key, desc, err in rows[start : start + 20]:
+            exists = key in self.packages
+            b = button("", None, "link")
+            b.setFixedHeight(30)
+            b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            b.setToolTip(desc + ("  ·  " + err if err else ""))
+            b.setEnabled(exists)
+            inner = box(b, pad=(9, 0, 9, 0), gap=5)
+            title = label(desc, 12, ORANGE if err else "#385682")
+            title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            inner.addWidget(title, 1)
+            inner.addWidget(
+                label(
+                    self.packages[key]["version"] + "  ›" if exists else "缺失",
+                    12,
+                    ORANGE if err else MUTED,
+                )
+            )
+            for w in b.findChildren(QLabel):
+                w.setAttribute(Qt.WA_TransparentForMouseEvents)
+            b.clicked.connect(lambda _, k=key: self.go(k))
+            v.addWidget(b)
+        remaining = len(rows) - start - 20
+        if remaining > 0:
+            more = button(f"显示更多（剩余 {remaining} 项）", "chevron-down", "flat")
+
+            def expand():
+                v.removeWidget(more)
+                more.hide()
+                more.deleteLater()
+                self.add_links(v, rows, start + 20)
+
+            more.clicked.connect(expand)
+            v.addWidget(more)
 
     def copy_version(self):
         p = self.packages.get(self.current)

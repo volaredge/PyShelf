@@ -1,0 +1,14 @@
+{
+  "id": "pyshelf.rules",
+  "name": "版本锁定",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "requires_pyshelf": ">=5.1,<6",
+  "entry": "plugin:Extension",
+  "icon": "lock-outline",
+  "group": "packages",
+  "permissions": [
+    "environment.read"
+  ],
+  "description": "查看和解除当前环境的版本约束。在包详情中添加锁定，停用本插件后已有约束仍生效。"
+}

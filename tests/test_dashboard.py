@@ -13,7 +13,7 @@ from pyshelf.app import make_app
 from pyshelf.services import workbench
 from pyshelf.ui.features import DIAGNOSTICS, GROUPS, HOME
 from pyshelf.ui.pages.dashboard import findings
-from pyshelf.ui.window import Window
+from tests.full_profile import full_window as Window
 
 
 def run():
@@ -87,7 +87,10 @@ def run():
         w.navigate(HOME)
         w.record("保存快照", "成功", "one")
         w.record("保存快照", "成功", "two")
-        w.stack.widget(5).search.setText("xyz")
+        assert w.open_feature("pyshelf.history")
+        w.stack.currentWidget().search.setText("xyz")
+        w.navigate(HOME)
+        app.processEvents()
         click(d.history, 1)
         assert w.stack.currentIndex() == 5 and w.stack.widget(5).detail.toPlainText().endswith(
             "one"
@@ -138,6 +141,7 @@ def run():
         m.change_group("visible", False)
         m.group.setCurrentText("依赖管理")
         m.change_group("enabled", False)
+        m.controls["library"]["enabled"].setChecked(False)
         assert w.shown("workbench") and w.enabled("diagnostics")
         m.apply.click()
         assert w.rail.groups["项目工作区"].isHidden()

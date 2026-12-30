@@ -1,12 +1,11 @@
-"""Environment management view."""
+"""Persistent operation history."""
 
 from PySide6.QtWidgets import QCheckBox, QLineEdit, QPlainTextEdit
 
-from pyshelf.ui.style import BLUE, GREEN, INK, ORANGE, box
-from pyshelf.ui.widgets import Page, action, card, put, table
+from pyshelf.sdk import BLUE, GREEN, INK, ORANGE, Plugin, PluginPage, action, box, card, put, table
 
 
-class History(Page):
+class History(PluginPage):
     def __init__(self, host):
         super().__init__(host, "操作历史", "记录保存在本机。选择任意一行查看环境和结果详情。")
         host.bind_feature(
@@ -33,8 +32,8 @@ class History(Page):
         v.addWidget(self.detail)
 
     def refresh(self, *_):
-        self.rows = self.host.store.history(
-            self.search.text(), self.host.env.currentData() if self.only.isChecked() else ""
+        self.rows = self.host.history(
+            self.search.text(), self.host.interpreter if self.only.isChecked() else ""
         )
         self.t.setRowCount(0)
         self.t.setRowCount(len(self.rows))
@@ -56,3 +55,19 @@ class History(Page):
         if 0 <= row < len(self.rows):
             _, time, name, status, exe, msg = self.rows[row]
             self.detail.setPlainText(f"{time}    {name}    {status}\n{exe}\n{msg}")
+
+    def open_params(self, record_id=None):
+        if record_id is None:
+            return
+        self.only.setChecked(False)
+        self.search.clear()
+        for i, row in enumerate(self.rows):
+            if row[0] == record_id:
+                self.t.setCurrentCell(i, 0)
+                self.t.scrollToItem(self.t.currentItem())
+                break
+
+
+class Extension(Plugin):
+    def create_page(self):
+        return History(self.context)

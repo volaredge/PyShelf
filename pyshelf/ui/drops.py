@@ -76,6 +76,10 @@ class FileDrops(QObject):
         p = paths[0]
         name = p.name.lower()
         ext = p.suffix.lower()
+        if len(paths) == 1 and ext == ".pysplugin" and p.is_file():
+            if h.show_plugins():
+                h.preferences.plugin_center.install(str(p))
+            return
         if all(f.is_file() and f.suffix.lower() == ".whl" for f in paths):
             if not h.permit("repository"):
                 return
@@ -93,7 +97,7 @@ class FileDrops(QObject):
                     if h.navigate(7):
                         h.repository.ingest(tuple(paths))
 
-            h.workbench.run(
+            h.repository.run(
                 lambda: [repository.inspect(f, lambda: False) for f in paths],
                 preview,
                 "读取 wheel 信息",

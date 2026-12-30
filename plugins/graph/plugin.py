@@ -12,8 +12,7 @@ from PySide6.QtWidgets import (
     QGraphicsView,
 )
 
-from pyshelf.ui.style import BLUE, GREEN, INK, ORANGE, box, label
-from pyshelf.ui.widgets import Page, action, card
+from pyshelf.sdk import BLUE, GREEN, INK, ORANGE, Plugin, PluginPage, action, box, card, label
 
 
 class Node(QGraphicsObject):
@@ -73,7 +72,7 @@ class Node(QGraphicsObject):
     def mouseDoubleClickEvent(self, event):
         if self.key in self.page.host.packages:
             page, key = self.page, self.key
-            QTimer.singleShot(0, lambda: page.focus(key))
+            QTimer.singleShot(0, page, lambda: page.focus(key))
         event.accept()
 
 
@@ -109,7 +108,7 @@ class View(QGraphicsView):
         event.accept()
 
 
-class Graph(Page):
+class Graph(PluginPage):
     def __init__(self, host):
         super().__init__(
             host, "依赖图谱", "箭头从使用方指向依赖包。拖动节点，滚轮缩放，双击节点展开它的关系。"
@@ -157,8 +156,8 @@ class Graph(Page):
             self.focus(key)
 
     def go(self):
-        if self.key and self.host.navigate(0):
-            self.host.go(self.key)
+        if self.key:
+            self.host.show_package(self.key)
 
     def fit(self):
         rect = self.scene.itemsBoundingRect().adjusted(-24, -24, 24, 24)
@@ -214,6 +213,11 @@ class Graph(Page):
         self.view.resetTransform()
         self.view.centerOn(0, 0)
         if max(len(p["used"]), len(deps)) <= 8:
-            QTimer.singleShot(0, self.fit)
+            QTimer.singleShot(0, self, self.fit)
         else:
-            QTimer.singleShot(0, lambda: self.view.centerOn(0, 0))
+            QTimer.singleShot(0, self, lambda: self.view.centerOn(0, 0))
+
+
+class Extension(Plugin):
+    def create_page(self):
+        return Graph(self.context)

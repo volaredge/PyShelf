@@ -13,8 +13,8 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from pyshelf.app import make_app
 from pyshelf.ui.dialogs.transfer import Transfer
-from pyshelf.ui.window import Window
 from tests.fixtures import make_parent, wheel
+from tests.full_profile import full_window as Window
 
 
 def run():

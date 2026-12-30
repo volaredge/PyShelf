@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QButtonGroup, QFrame, QLabel, QScrollArea, QWidget
 
 from pyshelf import __version__
 from pyshelf.services import core
-from pyshelf.ui.features import BY_KEY, FEATURES, GROUPS, PAGES
+from pyshelf.ui.features import GROUPS
 from pyshelf.ui.style import BLUE, MUTED, box, button, icon, label
 
 
@@ -29,9 +29,10 @@ class Sidebar(QFrame):
             QPushButton#nav:focus { border:1px solid #adc5f7; }
         """)
         outer = box(self, True, (0, 9, 1, 8), 4)
-        top = box(pad=(10, 0, 10, 0))
+        top = box(vertical=True, pad=(10, 4, 10, 5), gap=4)
         outer.addLayout(top)
-        self.add_entry(top, BY_KEY["home"])
+        for key in ("home", "library", "environments"):
+            self.add_entry(top, host.by_key[key])
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -50,19 +51,24 @@ class Sidebar(QFrame):
             self.groups[group] = header
             self.arrows[group] = arrow
             body.addWidget(header)
-            for f in FEATURES:
+            for f in host.catalog:
                 if f.group == group:
                     self.add_entry(body, f)
         body.addStretch()
         bottom = box(vertical=True, pad=(10, 0, 10, 0), gap=4)
         outer.addLayout(bottom)
-        self.add_entry(bottom, BY_KEY["settings"])
-        self.version = label(f"  PyShelf    {__version__}", 12, MUTED, True)
+        # Keep the gear as the sole settings entry, outside the sidebar.
+        host.settings_button.setCheckable(True)
+        self.pages.addButton(host.settings_button, 10)
+        self.version = label(f"  PyShelf   {__version__}", 12, MUTED, True)
         bottom.addWidget(self.version)
         self.pages.idClicked.connect(host.navigate)
 
     def add_entry(self, layout, feature):
         b = button("  " + feature.title, feature.icon, "nav", feature.title)
+        b.setAccessibleName(feature.title)
+        b.setAccessibleDescription(feature.description)
+        b.setToolTip(feature.title + "\n" + feature.description)
         self.items[feature.key] = b
         layout.addWidget(b)
         if feature.page is not None:
@@ -86,18 +92,18 @@ class Sidebar(QFrame):
         self.compact = h.width() < 1160 or h.prefs.values["compact"]
         self.setFixedWidth(62 if self.compact else 164)
         self.version.setVisible(not self.compact and h.height() >= 755)
-        active = PAGES[h.stack.currentIndex()].group
+        active = h.pages[h.stack.currentIndex()].group
         visible = {k for k in self.items if self.visible_entry(k)}
         self.setVisible(bool(visible))
         for key, b in self.items.items():
-            f = BY_KEY[key]
+            f = h.by_key[key]
             b.setVisible(key in visible and (self.compact or f.group not in self.closed))
             b.setText("" if self.compact else "  " + f.title)
             b.setFixedHeight(
                 30 if self.compact or h.height() < 790 else 32 if h.height() < 890 else 36
             )
         for name, header in self.groups.items():
-            header.setVisible(not self.compact and any(BY_KEY[k].group == name for k in visible))
+            header.setVisible(not self.compact and any(h.by_key[k].group == name for k in visible))
             header.setFixedHeight(24 if h.height() < 860 else 28)
             selected = active == name and name in self.closed
             header.setChecked(selected)
@@ -109,7 +115,7 @@ class Sidebar(QFrame):
             )
 
     def select(self, index):
-        feature = PAGES[index]
+        feature = self.host.pages[index]
         if not self.compact and feature.group in self.closed and self.visible_entry(feature.key):
             self.toggle(feature.group)
         for group, header in self.groups.items():
@@ -120,6 +126,10 @@ class Sidebar(QFrame):
 
     def sync(self):
         h = self.host
-        self.items["import"].setEnabled(h.local.isEnabled())
-        self.items["download"].setEnabled(h.download.isEnabled())
-        self.items["rules"].setEnabled(h.enabled("rules") and h.page_available(10))
+        for key, available in (
+            ("import", h.local.isEnabled()),
+            ("download", h.download.isEnabled()),
+            ("rules", h.enabled("rules") and h.page_available(10)),
+        ):
+            if key in self.items:
+                self.items[key].setEnabled(available)

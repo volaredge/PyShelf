@@ -16,8 +16,8 @@ from pyshelf.data.workspace import Store, read_snapshot, snapshot
 from pyshelf.services import offline
 from pyshelf.services.system import cache, create_env, discover_venvs
 from pyshelf.ui.dialogs.transfer import Transfer
-from pyshelf.ui.window import Window
 from tests.fixtures import make_parent, scan, wheel
+from tests.full_profile import full_window as Window
 
 
 def run():

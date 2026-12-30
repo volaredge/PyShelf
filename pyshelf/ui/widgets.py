@@ -88,29 +88,33 @@ class Page(QWidget):
         pass
 
     def run(self, fn, done, title, log=True):
-        if self.host.job or self.host.background:
+        run_page(self, self.host, fn, done, title, log)
+
+
+def run_page(page, host, fn, done, title, log=True):
+    if host.job or host.background:
+        return
+    page.setEnabled(False)
+    host.background = worker = Task(page, fn)
+    entry = host.tasks.begin(title)
+    host.tell(title + "…")
+    host.sync()
+
+    def finish():
+        host.tasks.finish(entry, "失败" if worker.error else "完成", worker.error)
+        host.background = None
+        page.setEnabled(True)
+        host.sync()
+        worker.deleteLater()
+        if worker.error:
+            host.record(title, "失败", worker.error)
+            host.tell(title + "失败，请查看历史记录")
+            QMessageBox.warning(page, title, worker.error[-1400:])
             return
-        self.setEnabled(False)
-        self.host.background = worker = Task(self, fn)
-        entry = self.host.tasks.begin(title)
-        self.host.tell(title + "…")
-        self.host.sync()
+        host.tell(title + "完成")
+        if log:
+            host.record(title, "成功", str(worker.answer)[:500])
+        done(worker.answer)
 
-        def finish():
-            self.host.tasks.finish(entry, "失败" if worker.error else "完成", worker.error)
-            self.host.background = None
-            self.setEnabled(True)
-            self.host.sync()
-            worker.deleteLater()
-            if worker.error:
-                self.host.record(title, "失败", worker.error)
-                self.host.tell(title + "失败，请查看历史记录")
-                QMessageBox.warning(self, title, worker.error[-1400:])
-                return
-            self.host.tell(title + "完成")
-            if log:
-                self.host.record(title, "成功", str(worker.answer)[:500])
-            done(worker.answer)
-
-        worker.finished.connect(finish)
-        worker.start()
+    worker.finished.connect(finish)
+    worker.start()

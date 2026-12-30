@@ -42,6 +42,7 @@ class PackageJobsMixin:
         self.notice = notice
         path = self.env.currentData()
         if path != self.data.get("exe"):
+            self.plugins.emit("environment.changed", path)
             self.search.blockSignals(True)
             self.search.clear()
             self.search.blockSignals(False)
@@ -240,6 +241,7 @@ class PackageJobsMixin:
                 self.data["index"] = "" if core.offline_only else self.index
                 self.data["options"] = self.prefs.options()
                 self.packages = self.data["packages"]
+                self.plugins.scan_id += 1
                 path = self.env.currentData()
                 self.settings.setValue("python", path)
                 name = (
@@ -341,8 +343,11 @@ class PackageJobsMixin:
         if (
             kind == "scan"
             and self.stack.currentIndex()
-            and self.stack.currentWidget() not in (self.dashboard, self.diagnostics)
+            and self.stack.currentIndex() not in (13, 14)
         ):
-            self.stack.currentWidget().refresh()
+            self.refresh_page()
         if kind == "scan":
-            self.workbench.after_scan()
+            self.plugins.emit("environment.scanned", self.env.currentData() if self.data else None)
+            workbench = self.loaded_page("workbench")
+            if workbench is not None and self.enabled("workbench"):
+                workbench.after_scan()

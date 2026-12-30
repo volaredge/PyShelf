@@ -14,8 +14,8 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from pyshelf.app import make_app
 from pyshelf.services import core
 from pyshelf.ui.dialogs.packages import Manager, SourceDialog, remove_package
-from pyshelf.ui.window import Window
 from tests.fixtures import make_parent, wheel
+from tests.full_profile import full_window as Window
 
 
 def run():

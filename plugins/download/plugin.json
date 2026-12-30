@@ -1,0 +1,16 @@
+{
+  "id": "pyshelf.download",
+  "name": "离线下载",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "requires_pyshelf": ">=5.1,<6",
+  "entry": "plugin:Extension",
+  "icon": "download-outline",
+  "group": "offline",
+  "permissions": [
+    "environment.read",
+    "task.submit",
+    "network"
+  ],
+  "description": "从软件源下载指定包及其依赖，按目标平台生成离线目录或 ZIP。"
+}

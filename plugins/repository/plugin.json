@@ -1,0 +1,15 @@
+{
+  "id": "pyshelf.repository",
+  "name": "离线仓库",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "requires_pyshelf": ">=5.1,<6",
+  "entry": "plugin:Extension",
+  "icon": "archive-outline",
+  "group": "offline",
+  "permissions": [
+    "environment.read",
+    "task.submit"
+  ],
+  "description": "登记和校验本地 wheel，按版本和平台筛选，复用或导出离线包。"
+}

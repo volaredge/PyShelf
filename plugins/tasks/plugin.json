@@ -1,0 +1,14 @@
+{
+  "id": "pyshelf.tasks",
+  "name": "任务中心",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "requires_pyshelf": ">=5.1,<6",
+  "entry": "plugin:Extension",
+  "icon": "playlist-check",
+  "group": "tools",
+  "permissions": [
+    "environment.read"
+  ],
+  "description": "跟踪任务进度和日志，暂停队列、取消或重试任务，打开输出目录。"
+}

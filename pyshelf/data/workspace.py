@@ -78,6 +78,7 @@ class Store:
     def __init__(self, base=None):
         path = Path(base or Path(os.getenv("LOCALAPPDATA", str(Path.home()))) / "PyShelf")
         self.error = ""
+        self.base = path
         try:
             path.mkdir(exist_ok=True, parents=True)
             self.db = sqlite3.connect(str(path / "library.sqlite"), timeout=2)

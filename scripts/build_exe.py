@@ -119,15 +119,18 @@ def package():
     sys.path.insert(0, str(ROOT))
     from PySide6.QtWidgets import QApplication
 
-    from pyshelf import __version__
+    from pyshelf import APP_NAME, __version__
     from pyshelf.ui.style import logo
+    from scripts.windows_version import write_resource
 
     message(f"[2/5] 生成图标，版本 {__version__}，PyInstaller {metadata.version('PyInstaller')}")
     app = QApplication.instance() or QApplication([])
     icon = BUILD / "PyShelf.ico"
     if not logo(256).save(str(icon), "ICO"):
         raise RuntimeError("无法保存应用图标。")
-    base = f"PyShelf-{__version__}"
+    base = APP_NAME
+    version_file = BUILD / "windows-version.txt"
+    write_resource(version_file)
     DIST.mkdir(exist_ok=True)
     # Don't delete dist or a running EXE. Publish only after smoke testing.
     with tempfile.TemporaryDirectory(prefix="stage-", dir=BUILD) as stage:
@@ -145,6 +148,8 @@ def package():
             "INFO",
             "--name",
             base,
+            "--version-file",
+            version_file,
             "--icon",
             icon,
             "--paths",
@@ -160,6 +165,26 @@ def package():
             "--hidden-import",
             "PySide6.QtSvg",
         ]
+        from pyshelf.plugin.manifest import BUILTINS
+
+        # The plugin sources are data files, so PyInstaller cannot see their imports.
+        args += [
+            "--hidden-import",
+            "pyshelf.plugin.builtin",
+            "--collect-submodules",
+            "pyshelf.ui.pages",
+        ]
+        for plugin, _ in BUILTINS.values():
+            for filename in ("plugin.json", "plugin.py"):
+                args += [
+                    "--add-data",
+                    f"{ROOT / 'plugins' / plugin / filename}{os.pathsep}plugins/{plugin}",
+                ]
+        for filename in ("plugin.json", "plugin.py"):
+            args += [
+                "--add-data",
+                f"{ROOT / 'examples' / 'environment_summary' / filename}{os.pathsep}examples/environment_summary",
+            ]
         for name in (
             "PyQt5",
             "PyQt6",
@@ -183,12 +208,10 @@ def package():
         final = DIST / candidate.name
         try:
             candidate.replace(final)
-        except PermissionError:
-            if not final.is_file():
-                raise
-            final = DIST / f"{base}-{datetime.now():%Y%m%d-%H%M%S}.exe"
-            message("同名程序正在运行或不可写，改用带时间戳的文件名。")
-            candidate.rename(final)
+        except PermissionError as exc:
+            raise RuntimeError(
+                f"无法发布 {final}，请关闭正在运行的 PyShelf 并确认目录可写后重新构建。原文件已保留。"
+            ) from exc
         message(f"[5/5] 构建完成  {final}  ({final.stat().st_size / 1048576:.1f} MB)")
     app.quit()
 

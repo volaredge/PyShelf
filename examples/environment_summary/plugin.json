@@ -1,0 +1,13 @@
+{
+  "id": "demo.environment-summary",
+  "name": "环境摘要",
+  "version": "1.0.0",
+  "description": "插件开发示例。列出当前解释器中被引用最多的包，支持一键查看详情。",
+  "api_version": "1.0",
+  "requires_pyshelf": ">=5.0,<6",
+  "entry": "plugin:Extension",
+  "group": "environment",
+  "icon": "chart-bar",
+  "permissions": ["environment.read"],
+  "dependencies": {}
+}

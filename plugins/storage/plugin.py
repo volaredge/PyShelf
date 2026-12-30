@@ -2,17 +2,29 @@
 
 from pathlib import Path
 
+from packaging.utils import canonicalize_name
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QLineEdit, QMessageBox, QProgressBar, QSizePolicy
 
-from pyshelf.services import core
-from pyshelf.services.system import cache, display, measure
-from pyshelf.ui.style import BLUE, INK, MUTED, box, label, tile
-from pyshelf.ui.widgets import Page, action, card, put, table
+from pyshelf.sdk import (
+    BLUE,
+    INK,
+    MUTED,
+    Plugin,
+    PluginPage,
+    action,
+    box,
+    card,
+    display,
+    label,
+    put,
+    table,
+    tile,
+)
 
 
-class Storage(Page):
+class Storage(PluginPage):
     def __init__(self, host):
         super().__init__(
             host,
@@ -65,27 +77,27 @@ class Storage(Page):
         self.clear.setEnabled(False)
 
     def refresh(self):
-        self.scanbtn.setEnabled(bool(self.host.data))
-        if self.current != self.host.env.currentData() or self.current_data is not self.host.data:
+        self.scanbtn.setEnabled(self.host.ready)
+        if self.current != self.host.interpreter or self.current_data != self.host.scan_id:
             self.t.setRowCount(0)
             self.open.setEnabled(False)
             self.clear.setEnabled(False)
             for w in self.stats:
                 w.setText("—")
-            if self.host.data and not self.host.job and not self.host.background:
+            if self.host.ready:
                 self.scan()
 
     current_data = None
 
     def scan(self):
-        exe = self.host.env.currentData()
+        exe = self.host.interpreter
         if exe:
-            self.run(lambda: measure(exe), self.ready, "统计磁盘占用", False)
+            self.run(lambda: self.host.measure(exe), self.ready, "统计磁盘占用", False)
 
     def ready(self, result):
         rows, self.folder, size, count, err = result
-        self.current = self.host.env.currentData()
-        self.current_data = self.host.data
+        self.current = self.host.interpreter
+        self.current_data = self.host.scan_id
         total = sum(x[1] for x in rows)
         for w, text in zip(
             self.stats,
@@ -127,15 +139,14 @@ class Storage(Page):
     def show_package(self):
         row = self.t.currentRow()
         if row >= 0:
-            key = core.canonicalize_name(self.t.item(row, 0).text())
-            if key in self.host.packages and self.host.navigate(0):
-                self.host.go(key)
+            key = canonicalize_name(self.t.item(row, 0).text())
+            self.host.show_package(key)
 
     def open_cache(self):
         QDesktopServices.openUrl(QUrl.fromLocalFile(self.folder))
 
     def purge(self):
-        exe = self.host.env.currentData()
+        exe = self.host.interpreter
         location = self.folder
         if (
             QMessageBox.question(
@@ -151,8 +162,13 @@ class Storage(Page):
             return
 
         def purge():
-            if cache(exe, "dir").splitlines()[-1].strip() != location:
+            if self.host.cache(exe, "dir").splitlines()[-1].strip() != location:
                 raise ValueError("缓存路径已改变，请重新统计。")
-            return cache(exe, "purge")
+            return self.host.cache(exe, "purge")
 
         self.run(purge, lambda _: self.scan(), "清理 pip 缓存")
+
+
+class Extension(Plugin):
+    def create_page(self):
+        return Storage(self.context)

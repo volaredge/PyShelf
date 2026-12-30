@@ -14,8 +14,8 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 from pyshelf.app import make_app
 from pyshelf.services import core, health, offline, sources, updates, workbench
 from pyshelf.ui.dialogs.health import HealthDialog
-from pyshelf.ui.window import Window
 from tests.fixtures import wheel
+from tests.full_profile import full_window as Window
 
 
 def run():

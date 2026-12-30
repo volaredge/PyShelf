@@ -7,9 +7,9 @@ from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import QLabel, QPushButton
 
 from pyshelf.app import make_app
-from pyshelf.ui.features import PAGES, normalize
+from pyshelf.ui.features import normalize
 from pyshelf.ui.pages.projects import send
-from pyshelf.ui.window import Window
+from tests.full_profile import full_window as Window
 
 
 def run():
@@ -25,7 +25,7 @@ def run():
             return w, w.preferences.menu
 
         w, m = start()
-        assert w.features == normalize() and not m.apply.isEnabled()
+        assert w.features == normalize(catalog=w.catalog) and not m.apply.isEnabled()
         assert not any(
             "作者" in widget.text() for widget in w.findChildren(QLabel) if widget.isVisible()
         )
@@ -38,6 +38,7 @@ def run():
         assert w.enabled("graph")
         m.undo.click()
         assert not m.apply.isEnabled()
+        repository = w.repository
         w.tasks.toggle()
         entry = w.tasks.submit("等待下载", lambda *_: None, requires=("download",))
         for key in ["home", "library", "source", "tasks", "logs", "settings"]:
@@ -57,19 +58,19 @@ def run():
         assert not w.navigate(1) and w.stack.currentIndex() == 10
         assert w.task_button.isHidden() and w.source.isHidden() and w.log_button.isHidden()
         assert not w.preferences.tabs.isTabVisible(1)
-        assert not w.repository.online.isEnabled()
+        assert not repository.online.isEnabled()
         assert not w.top_rule.isHidden()
         w.search_library()
         assert w.stack.currentIndex() == 0
         assert w.navigate(6)
         send(w.projects, "repository", "numpy")
-        assert not w.repository.specs.toPlainText() and w.stack.currentIndex() == 6
+        assert not repository.specs.toPlainText() and w.stack.currentIndex() == 6
         assert w.navigate(9) and not w.tasks.retry.isEnabled()
         w.tasks.repeat()
         assert len(w.tasks.entries) == 1
         w.close()
         w, m = start()
-        assert w.stack.currentIndex() == 12 and not w.enabled("download")
+        assert w.stack.currentIndex() == 3 and not w.enabled("download")
         w.settings_button.click()
         assert w.stack.currentIndex() == 10
         for key, switches in m.controls.items():
@@ -87,9 +88,9 @@ def run():
         assert w.rail.isHidden()
         next(b for b in m.findChildren(QPushButton) if b.text() == "恢复默认").click()
         m.apply.click()
-        assert w.features == normalize() and w.rail.isVisible()
+        assert w.features == normalize(catalog=w.catalog) and w.rail.isVisible()
         assert w.preferences.tabs.isTabVisible(1) and w.preferences.tabs.isTabEnabled(1)
-        for i in PAGES:
+        for i in w.pages:
             assert w.nav.button(i).isVisible() and w.nav.button(i).isEnabled()
         w.close()
         print("Menu controls, navigation, queue, persistence and recovery passed.")

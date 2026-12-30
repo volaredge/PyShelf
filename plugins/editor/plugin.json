@@ -1,0 +1,14 @@
+{
+  "id": "pyshelf.editor",
+  "name": "依赖清单",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "requires_pyshelf": ">=5.1,<6",
+  "entry": "plugin:Extension",
+  "icon": "file-edit-outline",
+  "group": "projects",
+  "permissions": [
+    "environment.read"
+  ],
+  "description": "可视化编辑、合并 requirements.txt，对照当前环境核对版本。"
+}

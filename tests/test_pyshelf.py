@@ -15,8 +15,8 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from pyshelf.app import make_app
 from pyshelf.services import core
-from pyshelf.ui.window import Window
 from tests.fixtures import wheel
+from tests.full_profile import full_window as Window
 
 
 class TestShelf(unittest.TestCase):

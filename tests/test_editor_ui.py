@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QComboBox, QFileDialog, QLineEdit, QMessageBox
 
 from pyshelf.app import make_app
 from pyshelf.ui.pages.projects import send
-from pyshelf.ui.window import Window
+from tests.full_profile import full_window as Window
 
 
 def run():

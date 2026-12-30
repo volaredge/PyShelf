@@ -1,0 +1,14 @@
+{
+  "id": "pyshelf.diagnostics",
+  "name": "环境检查",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "requires_pyshelf": ">=5.1,<6",
+  "entry": "plugin:Extension",
+  "icon": "stethoscope",
+  "group": "packages",
+  "permissions": [
+    "environment.read"
+  ],
+  "description": "找出缺失依赖、版本冲突、锁定异常和扫描警告，定位相关软件包。"
+}

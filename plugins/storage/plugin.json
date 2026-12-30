@@ -1,0 +1,16 @@
+{
+  "id": "pyshelf.storage",
+  "name": "磁盘与缓存",
+  "description": "统计依赖占用空间，查看 pip 缓存目录，确认后清理缓存。",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "requires_pyshelf": ">=5.0,<6",
+  "entry": "plugin:Extension",
+  "icon": "harddisk",
+  "group": "tools",
+  "permissions": [
+    "environment.read",
+    "task.submit",
+    "cache.manage"
+  ]
+}

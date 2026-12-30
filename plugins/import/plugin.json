@@ -1,0 +1,15 @@
+{
+  "id": "pyshelf.import",
+  "name": "离线导入",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "requires_pyshelf": ">=5.1,<6",
+  "entry": "plugin:Extension",
+  "icon": "folder-upload-outline",
+  "group": "offline",
+  "permissions": [
+    "environment.read",
+    "task.submit"
+  ],
+  "description": "校验本地离线目录或 ZIP，预览变更并确认安装到当前环境。"
+}

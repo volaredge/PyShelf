@@ -1,0 +1,15 @@
+{
+  "id": "pyshelf.projects",
+  "name": "项目分析",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "requires_pyshelf": ">=5.1,<6",
+  "entry": "plugin:Extension",
+  "icon": "folder-search-outline",
+  "group": "projects",
+  "permissions": [
+    "environment.read",
+    "task.submit"
+  ],
+  "description": "扫描 Python 源码中的导入语句，识别第三方包并生成依赖建议。"
+}

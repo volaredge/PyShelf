@@ -1,0 +1,14 @@
+{
+  "id": "pyshelf.graph",
+  "name": "依赖图谱",
+  "description": "查看包的直接依赖和反向引用，双击节点继续追踪关联包。",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "requires_pyshelf": ">=5.0,<6",
+  "entry": "plugin:Extension",
+  "icon": "graph-outline",
+  "group": "packages",
+  "permissions": [
+    "environment.read"
+  ]
+}

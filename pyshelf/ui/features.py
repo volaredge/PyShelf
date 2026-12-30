@@ -12,46 +12,73 @@ class Feature:
     icon: str
     group: str
     page: int | None = None
+    description: str = ""
 
 
 HOME = 13
 DIAGNOSTICS = 14
 GROUPS = ("项目工作区", "依赖管理", "环境管理", "离线部署", "更多工具")
 FEATURES = (
-    Feature("home", "首页概览", "view-dashboard-outline", "主导航", HOME),
-    Feature("workbench", "项目工作台", "folder-multiple-outline", "项目工作区", 12),
-    Feature("projects", "项目分析", "folder-search-outline", "项目工作区", 6),
-    Feature("editor", "依赖清单", "file-edit-outline", "项目工作区", 11),
-    Feature("templates", "依赖模板", "bookmark-outline", "项目工作区", 8),
-    Feature("library", "已安装依赖", "package-variant-closed", "依赖管理", 0),
-    Feature("graph", "依赖图谱", "graph-outline", "依赖管理", 1),
-    Feature("rules", "版本锁定", "lock-outline", "依赖管理"),
-    Feature("diagnostics", "环境检查", "stethoscope", "依赖管理", DIAGNOSTICS),
-    Feature("environments", "虚拟环境", "layers-outline", "环境管理", 3),
-    Feature("snapshots", "环境快照", "camera-outline", "环境管理", 2),
-    Feature("download", "离线下载", "download-outline", "离线部署"),
-    Feature("import", "离线导入", "folder-upload-outline", "离线部署"),
-    Feature("repository", "离线仓库", "archive-outline", "离线部署", 7),
-    Feature("tasks", "任务中心", "playlist-check", "更多工具", 9),
-    Feature("storage", "磁盘与缓存", "harddisk", "更多工具", 4),
-    Feature("history", "操作历史", "history", "更多工具", 5),
-    Feature("settings", "设置中心", "cog-outline", "主导航", 10),
-    Feature("source", "软件源与连接诊断", "server-network", "底部与设置页"),
-    Feature("logs", "操作记录（本次日志）", "text-box-outline", "底部快捷入口"),
+    Feature(
+        "home",
+        "首页",
+        "view-dashboard-outline",
+        "基础功能",
+        HOME,
+        "查看当前环境、依赖数量和常用操作，按需启用插件。",
+    ),
+    Feature(
+        "library",
+        "已安装依赖",
+        "package-variant-closed",
+        "基础功能",
+        0,
+        "搜索已装包，查看版本和依赖关系，安装、升级、卸载或导出清单。",
+    ),
+    Feature(
+        "environments",
+        "虚拟环境",
+        "layers-outline",
+        "基础功能",
+        3,
+        "创建、登记和切换项目环境，可选择隔离或引用公共环境中的包。",
+    ),
+    Feature(
+        "settings",
+        "设置中心",
+        "cog-outline",
+        "顶部工具栏",
+        10,
+        "配置软件源、运行参数、完全离线模式、菜单和插件。",
+    ),
+    Feature(
+        "source",
+        "软件源与连接诊断",
+        "server-network",
+        "底部与设置页",
+        None,
+        "管理 pip 镜像地址，测试延迟并诊断软件源连接。",
+    ),
+    Feature(
+        "logs",
+        "操作记录（本次日志）",
+        "text-box-outline",
+        "底部快捷入口",
+        None,
+        "查看本次运行的任务进度、操作结果和错误日志。",
+    ),
 )
-PAGES = {f.page: f for f in FEATURES if f.page is not None}
-BY_KEY = {f.key: f for f in FEATURES}
 
 
-def normalize(raw=None):
+def normalize(raw=None, catalog=FEATURES):
     """Missing, unknown and invalid settings must not lock the user out."""
     result = {}
-    for feature in FEATURES:
+    for feature in catalog:
         row = raw.get(feature.key) if isinstance(raw, dict) else None
         if not isinstance(row, dict):
             row = {}
         result[feature.key] = dict(
-            visible=row.get("visible") is not False,
+            visible=feature.key == "settings" or row.get("visible") is not False,
             enabled=feature.key == "settings" or row.get("enabled") is not False,
         )
     return result
@@ -63,10 +90,14 @@ class FeatureControls:
             return not core.offline_only
         if core.offline_only and key in ("source", "download"):
             return False
-        return self.features[key]["enabled"]
+        if key in self.plugins.by_key:
+            return self.plugins.available(self.plugins.by_key[key])
+        return self.features.get(key, {}).get("enabled", False)
 
     def shown(self, key):
-        return self.features[key]["visible"]
+        if key in self.plugins.by_key and not self.plugins.visible(self.plugins.by_key[key]):
+            return False
+        return self.features.get(key, {}).get("visible", False)
 
     def permit(self, key):
         if self.enabled(key):
@@ -74,7 +105,12 @@ class FeatureControls:
         if core.offline_only and key in ("source", "download", "online"):
             self.tell(core.OFFLINE_MESSAGE)
             return False
-        self.tell(f"「{BY_KEY[key].title}」已停用，可在设置中心的功能控制中启用。")
+        if key in self.plugins.by_key:
+            self.tell(self.plugins.status(self.plugins.by_key[key])[1])
+        elif key in self.by_key:
+            self.tell(f"「{self.by_key[key].title}」已停用，可在设置中心的功能控制中启用。")
+        else:
+            self.tell("该功能未安装，请检查插件管理。")
         return False
 
     def bind_feature(self, widget, *keys):
@@ -84,7 +120,7 @@ class FeatureControls:
         return widget
 
     def page_available(self, index):
-        if not self.enabled(PAGES[index].key):
+        if index not in self.pages or not self.enabled(self.pages[index].key):
             return False
         if not self.job and not self.background:
             return True
@@ -118,21 +154,28 @@ class FeatureControls:
         tabs.setTabEnabled(network, self.enabled("source"))
         if not (self.shown("source") and self.enabled("source")) and tabs.currentIndex() == network:
             tabs.setCurrentIndex(0)
-        if not self.enabled("download"):
-            self.repository.online.setChecked(False)
-        if not self.enabled("workbench") and self.workbench.active:
-            self.workbench.release()
+        repo = self.loaded_page("repository")
+        if repo is not None and not self.enabled("download"):
+            repo.online.setChecked(False)
+        workbench = self.loaded_page("workbench")
+        if workbench is not None and not self.enabled("workbench") and workbench.active:
+            workbench.release()
         self.layout_rail()
-        current = PAGES[self.stack.currentIndex()]
+        current = self.pages[self.stack.currentIndex()]
         if initial or not self.enabled(current.key):
             target = next(
-                (f.page for f in PAGES.values() if self.enabled(f.key) and self.shown(f.key)), 10
+                (f.page for f in self.pages.values() if self.enabled(f.key) and self.shown(f.key)),
+                10,
             )
             self.navigate(target)
             if target == 10:
                 self.preferences.tabs.setCurrentWidget(self.preferences.menu)
+        self.plugins.reconcile()
         self.sync()
         self.tasks.apply_features()
+        self.preferences.menu.changed()
+        if self.preferences.plugin_center.isVisible():
+            self.preferences.plugin_center.refresh()
 
     def search_library(self):
         if self.navigate(0):

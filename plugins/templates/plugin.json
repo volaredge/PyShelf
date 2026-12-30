@@ -1,0 +1,14 @@
+{
+  "id": "pyshelf.templates",
+  "name": "依赖模板",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "requires_pyshelf": ">=5.1,<6",
+  "entry": "plugin:Extension",
+  "icon": "bookmark-outline",
+  "group": "projects",
+  "permissions": [
+    "environment.read"
+  ],
+  "description": "保存常用依赖组合，复用到清单、安装或离线下载任务。"
+}

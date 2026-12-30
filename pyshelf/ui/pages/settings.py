@@ -5,7 +5,6 @@ from pathlib import Path
 from PySide6.QtWidgets import (
     QCheckBox,
     QFileDialog,
-    QFormLayout,
     QLineEdit,
     QMessageBox,
     QSpinBox,
@@ -15,67 +14,90 @@ from PySide6.QtWidgets import (
 
 from pyshelf.data.preferences import DEFAULTS
 from pyshelf.services import core, sources
+from pyshelf.ui.dialogs.about import AboutDialog
 from pyshelf.ui.pages.menu import MenuSettings
+from pyshelf.ui.pages.plugins import PluginCenter
 from pyshelf.ui.style import BLUE, GREEN, INK, MUTED, ORANGE, box, label
 from pyshelf.ui.widgets import Page, action, card, put, table
 
 
 class Settings(Page):
     def __init__(self, host):
-        super().__init__(host, "设置中心", "管理本机的常规设置、软件源、版本锁定与菜单入口。")
+        super().__init__(host, "设置中心", "管理本机设置、软件源、版本锁定、菜单入口和插件。")
+        self.about = action(
+            self.heading, "关于 PyShelf", "information-outline", self.show_about, "soft"
+        )
         self.tabs = QTabWidget()
         self.tabs.setStyleSheet(
-            "QTabWidget::pane{border:0;} QTabBar::tab{padding:10px 22px;background:#edf1f9;color:#3e5573;} QTabBar::tab:selected{background:white;color:#2555d6;font-weight:600;}"
+            "QTabWidget::pane{border:0;} QTabBar::tab{padding:10px 14px;background:#edf1f9;color:#3e5573;} QTabBar::tab:selected{background:white;color:#2555d6;font-weight:600;}"
         )
         self.v.addWidget(self.tabs, 1)
         basic = QWidget()
         self.tabs.addTab(basic, "常规与性能")
         outer = box(basic, True, gap=10)
-        v = card(outer, weight=1, pad=18, gap=12)
-        v.addWidget(label("默认目录", 15, INK, True))
+        columns = box(gap=12)
+        outer.addLayout(columns, 1)
+        v = card(columns, weight=6, pad=17, gap=9)
+        v.addWidget(label("默认目录", 16, INK, True))
         self.fields = {}
         for key, name in [
             ("repository", "离线仓库"),
             ("downloadDir", "离线下载"),
             ("venvParent", "新建环境"),
         ]:
-            bar = box(gap=12)
-            bar.addWidget(label(name))
+            v.addWidget(label(name, 13, MUTED))
+            bar = box(gap=8)
             w = QLineEdit()
-            w.setPlaceholderText("未指定，使用时选择")
+            w.setAccessibleName(name + "目录")
+            w.setPlaceholderText("使用时选择目录")
             w.setClearButtonEnabled(True)
+            w.textChanged.connect(w.setToolTip)
             self.fields[key] = w
             bar.addWidget(w, 1)
-            action(bar, "选择目录", "folder-open-outline", lambda edit=w: self.pick(edit))
+            action(bar, "浏览", "folder-open-outline", lambda edit=w: self.pick(edit))
             v.addLayout(bar)
-        v.addSpacing(4)
-        v.addWidget(label("任务与网络", 15, INK, True))
-        row = box(gap=26)
-        v.addLayout(row)
-        for fields in [
-            [
-                ("workers", "同时运行的后台任务", 1, 4),
-                ("queries", "更新查询并行数上限", 1, 8),
-                ("hashers", "离线校验线程数", 1, 8),
-            ],
-            [("timeout", "连接超时（秒）", 3, 90), ("retries", "联网失败重试次数", 0, 5)],
-        ]:
-            form = QFormLayout()
-            form.setSpacing(10)
-            for key, name, low, high in fields:
-                spin = QSpinBox()
-                spin.setRange(low, high)
-                self.fields[key] = spin
-                form.addRow(name, spin)
-            row.addLayout(form, 1)
-        v.addStretch()
-        bar = box(gap=22)
+        v.addSpacing(6)
+        v.addWidget(label("启动与显示", 16, INK, True))
         for key, name in [("restore", "启动时恢复上次环境"), ("compact", "始终收起侧边栏文字")]:
             w = QCheckBox(name)
-            bar.addWidget(w)
+            v.addWidget(w)
             self.fields[key] = w
-        bar.addStretch()
-        v.addLayout(bar)
+        v.addStretch()
+        perf = card(columns, weight=5, pad=17, gap=10)
+        for title, fields in [
+            (
+                "任务并发",
+                [
+                    ("workers", "同时运行的后台任务", 1, 4, " 项"),
+                    ("queries", "更新查询并行数上限", 1, 8, " 个"),
+                    ("hashers", "离线校验线程数", 1, 8, " 个"),
+                ],
+            ),
+            (
+                "网络请求",
+                [
+                    ("timeout", "连接超时", 3, 90, " 秒"),
+                    ("retries", "联网失败重试次数", 0, 5, " 次"),
+                ],
+            ),
+        ]:
+            perf.addWidget(label(title, 16, INK, True))
+            for key, name, low, high, suffix in fields:
+                row = box(gap=12)
+                row.addWidget(label(name, 13, MUTED), 1)
+                spin = QSpinBox()
+                spin.setRange(low, high)
+                spin.setAccessibleName(name)
+                spin.setSuffix(suffix)
+                spin.setFixedWidth(106)
+                self.fields[key] = spin
+                row.addWidget(spin)
+                perf.addLayout(row)
+            perf.addSpacing(2)
+        tip = label("网络不稳定时，可降低更新查询并行数或延长连接超时。", 12, MUTED)
+        tip.setWordWrap(True)
+        perf.addWidget(tip)
+        perf.addStretch()
         bar = box(gap=8)
         self.note = label("新设置对之后提交的任务生效。", 12, MUTED)
         bar.addWidget(self.note, 1)
@@ -131,8 +153,22 @@ class Settings(Page):
             text.setWordWrap(True)
             policy.addWidget(text)
         policy.addStretch()
+        self.plugin_center = PluginCenter(host)
+        self.tabs.addTab(self.plugin_center, "插件管理")
+        self.tabs.currentChanged.connect(
+            lambda *_: (
+                self.plugin_center.refresh()
+                if self.tabs.currentWidget() is self.plugin_center
+                else None
+            )
+        )
         self.policy_status()
         self.load(host.prefs.values)
+
+    def show_about(self):
+        dialog = AboutDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def policy_status(self):
         self.policy_note.setText(
@@ -154,6 +190,7 @@ class Settings(Page):
         self.load(self.host.prefs.values)
         self.network.render()
         self.render_locks()
+        self.plugin_center.refresh()
 
     def render_locks(self):
         from pyshelf.services.policy import violation

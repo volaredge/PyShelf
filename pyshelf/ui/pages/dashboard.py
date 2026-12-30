@@ -6,10 +6,10 @@ from pathlib import Path
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QComboBox, QFrame, QSizePolicy, QWidget
+from PySide6.QtWidgets import QComboBox, QFrame, QLineEdit, QSizePolicy, QWidget
 
 from pyshelf.services.policy import violation
-from pyshelf.ui.features import BY_KEY, DIAGNOSTICS
+from pyshelf.ui.features import DIAGNOSTICS
 from pyshelf.ui.style import BLUE, GREEN, INK, MUTED, ORANGE, Stat, box, button, icon, label
 from pyshelf.ui.widgets import Page, action, card, put, table
 
@@ -102,7 +102,7 @@ class Dashboard(QWidget):
         v = box(self, True, gap=12)
         header = box(gap=10)
         title = box(vertical=True, gap=2)
-        title.addWidget(label("首页概览", 21, INK, True))
+        title.addWidget(label("首页", 21, INK, True))
         self.subtitle = label("", 12, MUTED)
         self.subtitle.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         title.addWidget(self.subtitle)
@@ -215,9 +215,32 @@ class Dashboard(QWidget):
         self.no_history = label("尚无本地操作记录", 13, MUTED)
         self.no_history.setAlignment(Qt.AlignCenter)
         history.addWidget(self.no_history, 1)
-        self.empty = label("可在设置中心的「功能控制」中显示需要的功能。", 14, MUTED)
-        self.empty.setAlignment(Qt.AlignCenter)
-        v.addWidget(self.empty, 1)
+        catalog = card(v, pad=16, gap=10, weight=1)
+        self.empty = catalog.parentWidget()
+        header = box(gap=10)
+        header.addWidget(label("可选插件", 16, INK, True))
+        self.summary = label("", 13, MUTED)
+        header.addWidget(self.summary, 1)
+        self.plugin_search = QLineEdit()
+        self.plugin_search.setPlaceholderText("搜索插件或用途")
+        self.plugin_search.setClearButtonEnabled(True)
+        self.plugin_search.setMaximumWidth(250)
+        self.plugin_search.addAction(icon("magnify"), QLineEdit.LeadingPosition)
+        self.plugin_search.textChanged.connect(self.filter_catalog)
+        header.addWidget(self.plugin_search)
+        action(header, "插件管理", "puzzle-outline", host.show_plugins, "soft")
+        catalog.addLayout(header)
+        self.catalog = table(["插件名称", "分组", "功能说明", "操作"], [150, 114, 0, 105])
+        self.catalog.verticalHeader().setDefaultSectionSize(53)
+        self.catalog.setMinimumHeight(100)
+        self.catalog.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
+        catalog.addWidget(self.catalog, 1)
+        self.no_matches = label("没有匹配的插件，请尝试其他关键词。", 14, MUTED)
+        self.no_matches.setAlignment(Qt.AlignCenter)
+        self.no_matches.hide()
+        catalog.addWidget(self.no_matches, 1)
+        self.catalog_terms = []
+        self.catalog_state = None
         self.project_keys = []
         self.history_ids = []
         for t in (self.projects, self.history):
@@ -232,7 +255,7 @@ class Dashboard(QWidget):
         bar = box(gap=6)
         bar.addWidget(label(title, 16, INK, True))
         bar.addStretch()
-        b = action(bar, link + "  ›", None, lambda: self.host.navigate(BY_KEY[key].page), "flat")
+        b = action(bar, link + "  ›", None, lambda: self.host.open_feature(key), "flat")
         b.setStyleSheet("QPushButton:enabled{color:#315cd1;}")
         b.setFixedHeight(30)
         self.more[key] = b
@@ -243,14 +266,12 @@ class Dashboard(QWidget):
         h = self.host
         if key == "workbench":
             self.open_workbench()
-        elif h.navigate(BY_KEY[key].page) and key == "library":
-            h.search.clear()
-            h.scope.setCurrentIndex(0)
-            h.filter_mode(0)
+        elif h.open_feature(key) and key == "library":
+            h.go(h.current)
 
     def open_workbench(self, key=""):
-        w = self.host.workbench
         if self.host.navigate(12):
+            w = self.host.workbench
             w.filters.button(0).setChecked(True)
             w.search.clear()
             w.render(key)
@@ -271,32 +292,24 @@ class Dashboard(QWidget):
         if not 0 <= i < len(self.history_ids):
             return
         h = self.host
-        if h.navigate(5):
-            page = h.stack.widget(5)
-            page.only.setChecked(False)
-            page.search.clear()
-            ids = [r[0] for r in page.rows]
-            if self.history_ids[i] in ids:
-                page.t.setCurrentCell(ids.index(self.history_ids[i]), 0)
-                page.t.scrollToItem(page.t.currentItem())
+        h.open_feature("history", record_id=self.history_ids[i])
 
     def open_issues(self, kind):
         if self.host.navigate(DIAGNOSTICS):
             self.host.diagnostics.category.setCurrentIndex(kind + 1)
 
-    def load_projects(self):
-        w = self.host.workbench
-        self.project_keys = sorted(reversed(w.items), key=lambda k: -w.items[k]["opened"])[:4]
+    def load_projects(self, items, active):
+        self.project_keys = sorted(reversed(items), key=lambda k: -items[k]["opened"])[:4]
         t = self.projects
         t.setVisible(bool(self.project_keys))
         self.no_projects.setVisible(not self.project_keys)
         t.setRowCount(len(self.project_keys))
         for i, k in enumerate(self.project_keys):
-            r = w.items[k]
+            r = items[k]
             cell = put(t, i, 0, "  " + r["name"])
             cell.setToolTip(r["root"])
             cell.setIcon(icon("star", "#d79b18") if r["favorite"] else icon("folder-outline", BLUE))
-            state = "当前项目" if w.active == k else "已绑定" if r["exe"] else "待绑环境"
+            state = "当前项目" if active == k else "已绑定" if r["exe"] else "待绑环境"
             put(t, i, 1, state, GREEN if r["exe"] else ORANGE).setToolTip(
                 r["exe"] or "未绑定解释器"
             )
@@ -330,6 +343,65 @@ class Dashboard(QWidget):
             put(t, i, 2, status, color)
             put(t, i, 3, stamp, MUTED)
 
+    def refresh_catalog(self, busy):
+        mgr = self.host.plugins
+        specs = [mgr.by_key[f.key] for f in self.host.catalog if f.key in mgr.by_key]
+        state = [(s.id, s.digest, mgr.status(s)[0]) for s in specs]
+        self.catalog.setEnabled(not busy)
+        if self.catalog_state == state:
+            return
+        self.catalog_state = state
+        self.catalog_terms = [
+            f"{s.name} {s.group} {s.description} {s.id}".casefold() for s in specs
+        ]
+        t = self.catalog
+        t.setRowCount(0)
+        t.setRowCount(len(specs))
+        for i, s in enumerate(specs):
+            item = put(t, i, 0, "  " + s.name)
+            item.setIcon(icon(s.icon, BLUE))
+            put(t, i, 1, s.group, MUTED)
+            put(t, i, 2, s.description, MUTED)
+            wrap = QWidget()
+            can_enable = s.builtin and not s.compatibility() and s.id in mgr.disabled
+            b = button("启用" if can_enable else "管理", role="soft" if can_enable else "flat")
+            b.setEnabled(not mgr.safe)
+            b.setAccessibleName(b.text() + s.name)
+            b.clicked.connect(lambda _, pid=s.id: self.manage_plugin(pid))
+            box(wrap, pad=(10, 6, 10, 6)).addWidget(b)
+            t.setCellWidget(i, 3, wrap)
+        self.filter_catalog()
+
+    def filter_catalog(self):
+        text = self.plugin_search.text().strip().casefold()
+        count = 0
+        for i, terms in enumerate(self.catalog_terms):
+            match = text in terms
+            self.catalog.setRowHidden(i, not match)
+            count += match
+        self.catalog.setVisible(bool(count))
+        self.no_matches.setVisible(not count)
+        self.summary.setText(
+            "安全模式下暂停插件"
+            if self.host.plugins.safe
+            else f"匹配 {count} 项"
+            if text
+            else f"共 {count} 项    ·    按需启用"
+        )
+
+    def manage_plugin(self, pid):
+        h = self.host
+        mgr = h.plugins
+        s = mgr.specs.get(pid)
+        if s and s.builtin and pid in mgr.disabled and not s.compatibility():
+            h.preferences.plugin_center.perform(lambda: mgr.toggle(s, True))
+            if mgr.available(s) and h.shown(s.key):
+                return
+        if h.show_plugins():
+            center = h.preferences.plugin_center
+            center.search.clear()
+            center.refresh(pid)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.projects.verticalHeader().setDefaultSectionSize(
@@ -343,7 +415,7 @@ class Dashboard(QWidget):
         h = self.host
         loaded = bool(h.data)
         busy = bool(h.job or h.background)
-        self.pick.setVisible(not h.env.count() or not loaded and not busy)
+        self.pick.setVisible(not loaded and not busy)
         self.pick.setEnabled(not busy)
         self.reload.setEnabled(not busy and bool(h.env.count()))
         if loaded:
@@ -351,7 +423,11 @@ class Dashboard(QWidget):
             self.subtitle.setText(h.env.currentText().strip() + "    ·    pip " + pip)
         else:
             self.subtitle.setText(
-                "正在读取本地依赖…" if h.job else "请在顶部选择有效的 Python 解释器。"
+                "正在查找 Python 解释器…"
+                if getattr(h, "discovery", None)
+                else "正在读取本地依赖…"
+                if h.job
+                else "请在顶部选择有效的 Python 解释器。"
             )
         self.subtitle.setToolTip(h.env.currentData() or "")
         counts = (
@@ -359,29 +435,41 @@ class Dashboard(QWidget):
             if h.enabled("diagnostics")
             else Counter()
         )
+        workbench = h.loaded_page("workbench")
+        items = {}
+        if h.shown("workbench") and h.enabled("workbench"):
+            items = (
+                workbench.items
+                if workbench is not None
+                else h.prefs.read("workbench", "projects", {})
+            )
         values = {
             "library": len(h.packages) if loaded else "—",
             "environments": h.env.count(),
-            "workbench": len(h.workbench.items),
+            "workbench": len(items),
             "diagnostics": sum(counts.values()) if loaded else "—",
         }
         for key, b in self.stats.items():
             b.setVisible(h.shown(key))
-            b.setEnabled(h.page_available(BY_KEY[key].page))
+            b.setEnabled(key in h.by_key and h.page_available(h.by_key[key].page))
             b.value.setText(str(values[key]) if h.enabled(key) else "—")
         for key, b in self.quick.items():
             b.setVisible(h.shown(key))
             b.setEnabled(
-                h.local.isEnabled() if key == "import" else h.page_available(BY_KEY[key].page)
+                h.local.isEnabled()
+                if key == "import"
+                else key in h.by_key and h.page_available(h.by_key[key].page)
             )
         visible = {k for k in self.panels if h.shown(k) and h.enabled(k)}
         for key, panel in self.panels.items():
             panel.setVisible(key in visible)
-            panel.setEnabled(h.page_available(BY_KEY[key].page))
+            panel.setEnabled(key in visible and h.page_available(h.by_key[key].page))
         self.empty.setVisible(not visible)
+        if not visible:
+            self.refresh_catalog(busy)
         self.middle.setVisible(bool(visible - {"history"}))
         if "workbench" in visible:
-            self.load_projects()
+            self.load_projects(items, workbench.active if workbench is not None else "")
         self.load_history()
         self.ring.counts = [counts[i] for i in range(len(KINDS))] if loaded else None
         self.ring.setAccessibleName("待处理 " + str(sum(counts.values())) if loaded else "待扫描")

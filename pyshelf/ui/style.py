@@ -1,4 +1,5 @@
 import os
+from functools import lru_cache
 
 os.environ["QT_API"] = "pyside6"
 import qtawesome as qta
@@ -16,6 +17,7 @@ PALETTE = [
 ]
 
 
+@lru_cache(maxsize=256)
 def icon(name, color=MUTED):
     return qta.icon("mdi6." + name, color=color, color_disabled="#a2afc1")
 
@@ -147,11 +149,11 @@ QListWidget::indicator { width:16px; height:16px; }
 QComboBox { padding-left:10px; }
 QComboBox::drop-down { border:none; width:26px; }
 QComboBox QAbstractItemView { background:white; selection-background-color:#eaf0ff; selection-color:#2149c6; padding:4px; }
-QTableWidget { background:white; border:none; outline:none; gridline-color:#edf1f6;
+QTableView { background:white; border:none; outline:none; gridline-color:#edf1f6;
  selection-background-color:#eaf1ff; selection-color:#2049c8; }
-QTableWidget::item { border:0; border-bottom:1px solid #eff2f8; padding:0 5px; }
-QTableWidget::item:hover { background:#f3f7ff; }
-QTableWidget::item:selected { background:#eaf1ff; color:#2049c8; }
+QTableView::item { border:0; border-bottom:1px solid #eff2f8; padding:0 5px; }
+QTableView::item:hover { background:#f3f7ff; }
+QTableView::item:selected { background:#eaf1ff; color:#2049c8; }
 QHeaderView { background:#f7f9fd; border:none; }
 QHeaderView::section { background:#f7f9fd; color:#384f6d; border:0; padding:8px 4px; font-size:13px; font-weight:600; }
 QScrollArea, QScrollArea > QWidget > QWidget { background:white; border:none; }

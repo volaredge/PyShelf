@@ -112,7 +112,9 @@ class Workbench(Page):
 
     def release(self):
         self.active = ""
-        self.host.repository.use_project("", "")
+        repo = self.host.loaded_page("repository")
+        if repo is not None:
+            repo.use_project("", "")
 
     def selected(self):
         i = self.t.currentRow()
@@ -396,6 +398,7 @@ class Workbench(Page):
                 return
             if (
                 row["manifest"]
+                and h.enabled("editor")
                 and h.editor.path
                 and Path(row["manifest"]).resolve() == h.editor.path.resolve()
             ):
@@ -478,7 +481,8 @@ class Workbench(Page):
         self.active = k
         if h.enabled("projects"):
             h.projects.root.setText(row["root"])
-        h.repository.use_project(k, row["repo"])
+        if h.enabled("repository"):
+            h.repository.use_project(k, row["repo"])
         self.refresh(k)
         if op == "edit":
             h.navigate(11)

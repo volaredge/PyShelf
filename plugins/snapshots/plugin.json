@@ -1,0 +1,15 @@
+{
+  "id": "pyshelf.snapshots",
+  "name": "环境快照",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "requires_pyshelf": ">=5.1,<6",
+  "entry": "plugin:Extension",
+  "icon": "camera-outline",
+  "group": "environment",
+  "permissions": [
+    "environment.read",
+    "task.submit"
+  ],
+  "description": "保存、导入和比较环境中的包版本，为恢复环境和增量下载提供基准。"
+}

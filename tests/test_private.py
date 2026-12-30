@@ -15,8 +15,8 @@ from pyshelf.services import core
 from pyshelf.services.environments import mode, set_mode, validate_path
 from pyshelf.services.system import command, create_env, measure
 from pyshelf.ui.dialogs.new_environment import NewEnvironment
-from pyshelf.ui.window import Window
 from tests.fixtures import scan, wheel
+from tests.full_profile import full_window as Window
 
 
 def run():
