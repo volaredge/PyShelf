@@ -15,6 +15,7 @@ SUITES = [
     ["-m", "tests.test_editor_ui"],
     ["-m", "tests.test_menu"],
     ["-m", "tests.test_dashboard"],
+    ["-m", "tests.test_plugin_repository"],
     ["-m", "tests.test_plugins"],
     ["-m", "tests.test_optional"],
     ["-m", "tests.test_responsive"],

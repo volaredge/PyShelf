@@ -23,6 +23,26 @@ python -B -X utf8 scripts/build_plugin.py examples/environment_summary
 - [SDK 公共接口](../pyshelf/sdk.py)
 - [插件测试](../tests/test_plugins.py)
 
+## 发布到插件仓库
+
+[插件仓库](../plugin-repository/)提供独立插件的安装包。维护者在项目根目录执行以下命令，先审查源代码并用测试环境安装试用。工具只在本地检查清单、版本和 Python 语法，不执行插件代码，也不会自动推送。
+
+```powershell
+# 从源码目录构建并入库。发布自己的插件时替换目录名
+python -B -X utf8 scripts/plugin_repository.py --add examples/top_level
+
+# 也可以直接加入已打包的文件
+python -B -X utf8 scripts/plugin_repository.py --add dist/plugins/demo.environment-summary-1.0.0.pysplugin
+
+# 检查安装包路径、下载表、版本索引与校验值是否一致
+python -B -X utf8 scripts/plugin_repository.py --check
+```
+
+- 安装包存放在 `plugin-repository/packages/<插件 ID>/`。每次发布新版本请提高 `plugin.json` 中的 `version`。重复入库时保留原包，同版本内容变化会被拒绝。换行符也会影响内容摘要。
+- `--add` 自动刷新下载表、`index.json` 和 `SHA256SUMS.txt`。如需手动整理历史文件，核对变动后运行不带参数的 `python scripts/plugin_repository.py` 重新生成目录。自定义下载页说明放在 `<!-- catalog -->` 上方。
+- 索引的 `plugins` 数组按 ID 分组，同一 ID 按版本从高到低排列。`path` 相对 `index.json` 所在目录，`sha256` 校验完整下载文件，`content_sha256` 对应客户端显示的内容摘要。
+- 复核 Git 变更，将 `plugin-repository/` 和相关源码一起提交到发布分支并推送。用户打开 GitHub 上的目录即可下载。不要把 `plugins/` 中的内置入口重打包分发。
+
 ## 创建一个插件
 
 新建一个目录，放入以下两个 UTF-8 文件。`plugin.json` 可以从下方开始。

@@ -1,0 +1,13 @@
+{
+  "id": "tools.top-level",
+  "name": "顶层依赖",
+  "version": "1.0.0",
+  "description": "列出当前环境中未被其他包引用的本地依赖，排除从公共环境继承的包，支持搜索与双击查看详情。",
+  "api_version": "1.0",
+  "requires_pyshelf": ">=5.0,<6",
+  "entry": "plugin:Extension",
+  "group": "packages",
+  "icon": "package-variant",
+  "permissions": ["environment.read"],
+  "dependencies": {}
+}

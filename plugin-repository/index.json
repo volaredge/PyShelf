@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "plugins": [
+    {
+      "id": "demo.environment-summary",
+      "name": "环境摘要",
+      "version": "1.0.0",
+      "group": "环境管理",
+      "description": "插件开发示例。列出当前解释器中被引用最多的包，支持一键查看详情。",
+      "requires_pyshelf": ">=5.0,<6",
+      "api_version": "1.0",
+      "permissions": [
+        "environment.read"
+      ],
+      "dependencies": {},
+      "path": "packages/demo.environment-summary/demo.environment-summary-1.0.0.pysplugin",
+      "size_bytes": 1254,
+      "sha256": "6578f94684477457a79843026355f7310c741d4282a676348296af9891093a17",
+      "content_sha256": "a7e68d36387ac592cbeecd470b7ab6943fea9ef8a6450d1f1955cb3e15c7ad54"
+    },
+    {
+      "id": "tools.top-level",
+      "name": "顶层依赖",
+      "version": "1.0.0",
+      "group": "依赖管理",
+      "description": "列出当前环境中未被其他包引用的本地依赖，排除从公共环境继承的包，支持搜索与双击查看详情。",
+      "requires_pyshelf": ">=5.0,<6",
+      "api_version": "1.0",
+      "permissions": [
+        "environment.read"
+      ],
+      "dependencies": {},
+      "path": "packages/tools.top-level/tools.top-level-1.0.0.pysplugin",
+      "size_bytes": 1683,
+      "sha256": "a80da15be52d189d17494efcf9c7d4fa40194fc21dd61f5654f4394b0035c771",
+      "content_sha256": "64974d19689eb55876fd0f91a09070cb6492a0f20e88c699c0c45f5181b3f6af"
+    }
+  ]
+}

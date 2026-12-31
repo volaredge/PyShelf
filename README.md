@@ -2,7 +2,7 @@
 
 PyShelf 是一款 Windows 桌面工具，用来查看和管理 Python 依赖、为项目创建私有环境，以及把联网电脑上准备好的安装包带到内网。使用 Python、PySide6 和 QtAwesome 开发。
 
-[查看后续功能计划](docs/ROADMAP.md)
+[下载独立插件](plugin-repository/) · [查看后续功能计划](docs/ROADMAP.md)
 
 **默认只显示首页、已安装依赖、虚拟环境。** 使用下文中的其他侧栏工具前，请先在首页或右上角拼图中启用相应的[内置插件](#可选插件一览)。
 
@@ -132,9 +132,9 @@ PyShelf 是一款 Windows 桌面工具，用来查看和管理 Python 依赖、�
 
 ### 安装一个本地插件
 
-1. 准备可信的 `.pysplugin` 文件。可以直接使用随源码提供的[环境摘要示例](examples/environment_summary/plugin.py)，按[插件开发指南](docs/PLUGIN_DEVELOPMENT.md)打包后，文件位于 `dist\plugins\demo.environment-summary-1.0.0.pysplugin`。
+1. 从[插件仓库](plugin-repository/)下载 `.pysplugin` 文件并核对校验值。可选「环境摘要」查看被引用最多的包，或选「顶层依赖」查看当前环境中没有其他包引用的本地依赖。开发者也可以按[插件开发指南](docs/PLUGIN_DEVELOPMENT.md)自行打包。
 2. 将文件拖到主窗口，或点击「安装本地插件」选择它。核对来源、ID、版本和声明权限，确认后才会复制到本机插件目录。内网使用时只需传递插件包，无需联网或重新构建 EXE。
-3. 打开「环境管理 → 环境摘要」，查看当前解释器中被其他包引用最多的 20 个依赖。双击一行查看包详情。若列表为空，先选择解释器并按 `F5` 完成扫描。
+3. 以「环境摘要」为例，打开「环境管理 → 环境摘要」，查看当前解释器中被其他包引用最多的 20 个依赖。双击一行查看包详情。若列表为空，先选择解释器并按 `F5` 完成扫描。
 
 ![环境摘要插件按被引用次数排列当前环境中的包](docs/images/plugin-example.png)
 
